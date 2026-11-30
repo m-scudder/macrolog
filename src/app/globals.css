@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --surface-2: #efeee9;
+  --ink: #1c1c1a;
+  --muted: #6b6b66;
+  --line: #e4e3dd;
+  --accent: #1f6f4a;
+  --accent-ink: #ffffff;
+  --danger: #b3412e;
+
+  --c-kcal: #1f6f4a;
+  --c-protein: #2f62a8;
+  --c-carbs: #b7801a;
+  --c-fat: #b0503a;
+  --c-fibre: #5f7a2a;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121311;
+    --surface: #1b1c1a;
+    --surface-2: #252623;
+    --ink: #ecebe6;
+    --muted: #9b9a93;
+    --line: #2f302c;
+    --accent: #4fb385;
+    --accent-ink: #0d1f16;
+    --danger: #e07a64;
+
+    --c-kcal: #4fb385;
+    --c-protein: #6f9ee0;
+    --c-carbs: #dcaa4a;
+    --c-fat: #e0846c;
+    --c-fibre: #9bbb5c;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-danger: var(--danger);
+  --color-kcal: var(--c-kcal);
+  --color-protein: var(--c-protein);
+  --color-carbs: var(--c-carbs);
+  --color-fat: var(--c-fat);
+  --color-fibre: var(--c-fibre);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  overscroll-behavior-y: none;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hide scrollbars on the horizontal card row but keep it scrollable. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Inputs: 16px minimum so iOS Safari doesn't zoom on focus. */
+input,
+select,
+textarea {
+  font-size: 16px;
+}

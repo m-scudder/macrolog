@@ -1,0 +1,163 @@
+"use server";
+
+import { and, eq } from "drizzle-orm";
+import { refresh } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { getDb, schema } from "@/db";
+import { parsedDishSchema } from "@/lib/llm/schema";
+import { localDate } from "@/lib/repeats";
+import { ageFromBirthDate, calculateTargets } from "@/lib/targets";
+import { parseMealText, PROMPT_VERSION } from "@/lib/llm";
+import { getUserId } from "@/server/auth";
+import { deleteEntry, logCard, saveLoggedMeal } from "@/server/meals";
+import { getKnownIngredientNames } from "@/server/queries";
+
+// Every action re-checks the user: server actions are reachable by direct POST.
+
+// ---------- onboarding / profile ----------
+
+const profileInput = z.object({
+  sex: z.enum(["male", "female"]),
+  birthDate: z.iso.date(),
+  heightCm: z.coerce.number().min(100).max(250),
+  weightKg: z.coerce.number().min(30).max(300),
+  targetWeightKg: z.coerce.number().min(30).max(300),
+  goal: z.enum(["lose", "maintain", "gain"]),
+  paceKgPerWeek: z.coerce.number().min(0).max(1),
+  activityLevel: z.enum(["sedentary", "light", "moderate", "active", "very_active"]),
+  timezone: z.string().min(1).max(64),
+  // Optional manual overrides of the calculated targets.
+  kcal: z.coerce.number().min(800).max(6000).optional(),
+  proteinG: z.coerce.number().min(0).max(500).optional(),
+  carbsG: z.coerce.number().min(0).max(1000).optional(),
+  fatG: z.coerce.number().min(0).max(400).optional(),
+  fibreG: z.coerce.number().min(0).max(150).optional(),
+});
+
+export type SaveProfileState = { error?: string };
+
+export async function saveProfileAction(_prev: SaveProfileState, form: FormData): Promise<SaveProfileState> {
+  const userId = await getUserId();
+  const raw = Object.fromEntries([...form.entries()].filter(([, v]) => v !== ""));
+  const parsed = profileInput.safeParse(raw);
+  if (!parsed.success) return { error: "Some answers are missing or out of range." };
+  const p = parsed.data;
+
+  const calc = calculateTargets({ ...p, ageYears: ageFromBirthDate(p.birthDate) });
+  const final = {
+    kcal: p.kcal ?? calc.kcal,
+    proteinG: p.proteinG ?? calc.proteinG,
+    carbsG: p.carbsG ?? calc.carbsG,
+    fatG: p.fatG ?? calc.fatG,
+    fibreG: p.fibreG ?? calc.fibreG,
+  };
+  const manual = (Object.keys(final) as (keyof typeof final)[]).some((k) => final[k] !== calc[k]);
+
+  const db = await getDb();
+  await db.transaction(async (tx) => {
+    await tx.update(schema.users).set({ timezone: p.timezone }).where(eq(schema.users.id, userId));
+    const values = {
+      sex: p.sex,
+      birthDate: p.birthDate,
+      heightCm: p.heightCm,
+      weightKg: p.weightKg,
+      targetWeightKg: p.targetWeightKg,
+      goal: p.goal,
+      paceKgPerWeek: p.goal === "maintain" ? 0 : p.paceKgPerWeek,
+      activityLevel: p.activityLevel,
+      updatedAt: new Date(),
+    };
+    await tx
+      .insert(schema.profiles)
+      .values({ userId, ...values })
+      .onConflictDoUpdate({ target: schema.profiles.userId, set: values });
+    await tx.insert(schema.targets).values({
+      userId,
+      ...final,
+      source: manual ? "manual" : "calculated",
+      effectiveFrom: localDate(new Date(), p.timezone),
+    });
+  });
+  redirect("/");
+}
+
+// ---------- logging ----------
+
+export type ParseMealState =
+  | { ok: true; llmCallId: string; mealName: string; dishes: z.infer<typeof parsedDishSchema>[] }
+  | { ok: false; error: string };
+
+export async function parseMealAction(text: string): Promise<ParseMealState> {
+  const userId = await getUserId();
+  const input = z.string().trim().min(2).max(2000).safeParse(text);
+  if (!input.success) return { ok: false, error: "Type what you ate first." };
+
+  const known = await getKnownIngredientNames(userId);
+  const res = await parseMealText(input.data, known);
+
+  const db = await getDb();
+  const [call] = await db
+    .insert(schema.llmCalls)
+    .values({
+      userId,
+      provider: res.provider,
+      model: res.model,
+      promptVersion: PROMPT_VERSION,
+      input: input.data,
+      outputJson: res.raw ?? null,
+      error: res.ok ? null : res.error,
+      inputTokens: res.ok ? res.usage.inputTokens : null,
+      outputTokens: res.ok ? res.usage.outputTokens : null,
+      costUsd: res.ok ? res.usage.costUsd : null,
+      latencyMs: res.latencyMs,
+    })
+    .returning({ id: schema.llmCalls.id });
+
+  if (!res.ok) return { ok: false, error: res.error };
+  return { ok: true, llmCallId: call.id, mealName: res.meal.mealName, dishes: res.meal.dishes };
+}
+
+const saveMealInput = z.object({
+  text: z.string().trim().min(1).max(2000),
+  llmCallId: z.uuid(),
+  mealName: z.string().min(1).max(80),
+  dishes: z.array(parsedDishSchema).min(1),
+});
+
+export async function saveMealAction(input: z.infer<typeof saveMealInput>) {
+  const userId = await getUserId();
+  const data = saveMealInput.parse(input);
+
+  const db = await getDb();
+  const [call] = await db
+    .select({ id: schema.llmCalls.id })
+    .from(schema.llmCalls)
+    .where(and(eq(schema.llmCalls.id, data.llmCallId), eq(schema.llmCalls.userId, userId)));
+  if (!call) throw new Error("Unknown analysis");
+
+  const res = await saveLoggedMeal({
+    userId,
+    eatenAt: new Date(),
+    rawText: data.text,
+    source: "llm",
+    llmCallId: data.llmCallId,
+    mealName: data.mealName,
+    dishes: data.dishes,
+  });
+  refresh();
+  return res;
+}
+
+export async function logCardAction(cardId: string) {
+  const userId = await getUserId();
+  const res = await logCard(userId, z.uuid().parse(cardId));
+  refresh();
+  return res;
+}
+
+export async function deleteEntryAction(entryId: string) {
+  const userId = await getUserId();
+  await deleteEntry(userId, z.uuid().parse(entryId));
+  refresh();
+}

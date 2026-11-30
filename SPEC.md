@@ -1,0 +1,83 @@
+# Macrolog — v1 spec
+
+Food logging and macro tracking for one user (me), built so it can open to other users later.
+Separate from Athevia, Hushly, PESCO and Accivelle.
+
+## Principles
+- No meal suggestions, coaching or other extras.
+- Historical Google Sheet ("Daily Macros") is **test data only**: used to compare the app's LLM macros against past ChatGPT values. Never used for new calculations.
+- Every table carries `user_id`; v1 has a single account with sign-ups disabled.
+
+## Platform
+- Mobile-first **PWA** (installable to home screen, standalone display, app-shell caching via Serwist).
+- iOS: safe-area padding, Apple touch icon, one-time "Add to Home Screen" hint.
+- No offline logging in v1 (LLM needs a connection; offline card-tap queue deferred).
+
+## Login
+- Supabase Auth, **email + 6-digit code** (not magic link — iOS opens links in Safari, outside the installed app).
+- Sign-ups disabled; long-lived session.
+- Row-level security: each user reads/writes only their own rows.
+
+## Nutrients tracked
+Calories, protein, carbs, fat, **fibre**. (No water, sugar or micronutrients in v1.)
+
+## Features
+1. **Onboarding** — sex, age, height, current weight, target weight, goal (lose/maintain/gain), pace, activity level.
+   Targets: Mifflin-St Jeor BMR × activity, adjusted for goal/pace. Protein 2 g/kg target weight, fat 25% of kcal, carbs the remainder, fibre ~14 g per 1,000 kcal. All editable.
+2. **Text logging** — (+) button → free text → LLM returns **dishes → ingredients** with grams and per-100 g nutrients → app computes totals in code → breakdown shown with editable quantities → **Save**.
+   LLM receives the user's existing ingredient vocabulary and must reuse those names. Structured JSON output, validated with Zod, temperature 0.
+3. **Repeat cards (dishes and whole meals)**
+   - Fingerprint = hash of sorted (canonical ingredient name, grams rounded to nearest 5 g).
+   - Computed per dish and per whole meal. After **3** identical logs, a card is created (kind = `dish` or `meal`).
+   - LLM suggests the card name; user can rename.
+   - Tap → logs instantly from saved values, no LLM call → "Logged · Undo" toast (~6 s). Tapping several dish cards builds up a meal.
+   - **Edit** → change quantities, remove ingredients, or add one (one small LLM call for the new ingredient only) → **Log for today** (default) or **Save as new version & log**. Old versions kept.
+4. **Home** — dashboard (kcal, P, C, F, fibre vs targets) → cards ordered by closeness to their typical time of day → today's log (tap to edit/delete).
+5. **History** — simple list of past days with totals. No weight logging in v1.
+6. **Settings** — profile, targets, manage cards (rename/hide/delete), CSV export.
+7. **Accuracy check (dev only)** — script runs each Food Log row's "Ingredients / recipe" text through the same pipeline and reports error per nutrient vs the sheet's values, tagged by prompt version and model.
+
+## Data model
+| Table | Key fields |
+|---|---|
+| users | id, email, timezone, created_at |
+| profiles | user_id, sex, birth_date, height_cm, weight_kg, target_weight_kg, goal, pace, activity_level |
+| targets | id, user_id, kcal, protein_g, carbs_g, fat_g, fibre_g, source (calculated/manual), effective_from |
+| ingredients | id, user_id, canonical_name, kcal/P/C/F/fibre per 100 g, source (llm/manual) |
+| log_entries | id, user_id, eaten_at, local_date, raw_text, source (llm/card/card_edited), saved_meal_version_id?, meal_fingerprint, totals, llm_call_id?, deleted_at |
+| log_dishes | id, log_entry_id, name, dish_fingerprint, totals |
+| log_items | id, log_dish_id, ingredient_id, display_name, quantity, unit, grams, kcal/P/C/F/fibre (snapshot) |
+| saved_meals | id, user_id, kind (dish/meal), name, current_version_id, typical_minute_of_day, hidden, created_at |
+| saved_meal_versions | id, saved_meal_id, version_no, fingerprint, totals, created_at |
+| saved_meal_version_dishes / _items | version → dishes → items (grams, nutrients) |
+| llm_calls | id, user_id, model, prompt_version, input, output_json, tokens, latency_ms, cost |
+
+## Stack
+- Next.js (App Router) + TypeScript + Tailwind, PWA via Serwist
+- Supabase Postgres + Auth, Drizzle ORM, Zod
+- Vercel hosting, GitHub repo
+- LLM provider: **undecided** — isolated behind one module; canned responses during development.
+
+## Test data notes (Google Sheet "Daily Macros", Food Log tab)
+- ~130 rows, 19 Oct – 3 Nov and 23–26 Nov 2026.
+- Use column "Ingredients / recipe" as input; compare Calories, Protein, Carbs, Fat, Fiber.
+- No original typed text and no per-ingredient breakdown — results will be slightly optimistic.
+- Exclude Hydration rows, blank rows and rows with time "Not specified".
+- Frequent repeats are single dishes (milk tea, Milk Bikis, whey shake), which is why cards work at dish level too.
+
+## Implementation notes (changes from the plan above)
+- Service worker is a small hand-written `public/sw.js` instead of Serwist: only app-shell caching is needed.
+- Saved card versions store their dishes and ingredients as one immutable JSON snapshot (`saved_meal_versions.dishes`) instead of two extra tables. Log entries stay relational.
+- Grams rounding for fingerprints: nearest 5 g, but amounts under 20 g round to the nearest 1 g so spices and sugar don't collapse to 0.
+- Local development uses PGlite (embedded Postgres); production uses Supabase Postgres through `DATABASE_URL`.
+- Onboarding is one scrolling page rather than three steps.
+- Undoing an entry doesn't remove a card that entry created.
+
+## Built so far (30 Nov 2026)
+Onboarding with live target calculation, Home (dashboard, cards, today's log), text logging with an editable breakdown, repeat detection for dishes and meals, one-tap card logging with Undo, deleting entries, PWA manifest, icons and service worker.
+
+**Not built yet:** the card Edit sheet (log for today / save as new version), history, settings, the accuracy-check script, a real LLM provider, Supabase login and deploy.
+
+## Open items
+- LLM provider and API key.
+- Supabase project, Vercel account, GitHub repo (user to set up / approve).
