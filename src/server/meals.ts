@@ -2,6 +2,7 @@ import "server-only";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/db";
 import {
+  cardFingerprint,
   dishFingerprint,
   dishNutrients,
   itemNutrients,
@@ -122,7 +123,7 @@ async function createCard(
  * times into a card. Only LLM logs count; card taps never create cards.
  */
 async function detectRepeats(tx: Tx, userId: string, entryId: string, e: NewEntry, tz: string, mealName: string) {
-  const created: string[] = [];
+  const created: { name: string; kind: "dish" | "meal" }[] = [];
   const now = minuteOfDay(e.eatenAt, tz);
   const seen = new Set<string>();
 
@@ -145,7 +146,7 @@ async function detectRepeats(tx: Tx, userId: string, entryId: string, e: NewEntr
       );
     if (shouldCreateCard(prior.length, await cardExists(tx, userId, "dish", fp))) {
       await createCard(tx, userId, "dish", dish.name, [dish], fp, [...prior.map((p) => minuteOfDay(p.eatenAt, tz)), now]);
-      created.push(dish.name);
+      created.push({ name: dish.name, kind: "dish" });
     }
   }
 
@@ -165,7 +166,7 @@ async function detectRepeats(tx: Tx, userId: string, entryId: string, e: NewEntr
       );
     if (shouldCreateCard(prior.length, await cardExists(tx, userId, "meal", fp))) {
       await createCard(tx, userId, "meal", mealName, e.dishes, fp, [...prior.map((p) => minuteOfDay(p.eatenAt, tz)), now]);
-      created.push(mealName);
+      created.push({ name: mealName, kind: "meal" });
     }
   }
   return created;
@@ -182,27 +183,89 @@ export async function saveLoggedMeal(e: NewEntry & { mealName: string }) {
   });
 }
 
+async function loadCard(tx: Tx, userId: string, cardId: string) {
+  const [row] = await tx
+    .select({ card: savedMeals, version: savedMealVersions })
+    .from(savedMeals)
+    .innerJoin(savedMealVersions, eq(savedMealVersions.id, savedMeals.currentVersionId))
+    .where(and(eq(savedMeals.id, cardId), eq(savedMeals.userId, userId)));
+  if (!row) throw new Error("Card not found");
+  return row;
+}
+
+/** Nudge a card's usual time toward when it's actually eaten (weight ~1/5). */
+async function nudgeTypicalTime(tx: Tx, cardId: string, current: number, eatenAt: Date, tz: string) {
+  const updated = typicalMinute([current, current, current, current, minuteOfDay(eatenAt, tz)]);
+  await tx.update(savedMeals).set({ typicalMinuteOfDay: updated }).where(eq(savedMeals.id, cardId));
+}
+
 /** Log a card instantly from its current version. No LLM call. */
 export async function logCard(userId: string, cardId: string, eatenAt = new Date()) {
   const db = await getDb();
   return db.transaction(async (tx) => {
-    const [row] = await tx
-      .select({ card: savedMeals, version: savedMealVersions })
-      .from(savedMeals)
-      .innerJoin(savedMealVersions, eq(savedMealVersions.id, savedMeals.currentVersionId))
-      .where(and(eq(savedMeals.id, cardId), eq(savedMeals.userId, userId)));
-    if (!row) throw new Error("Card not found");
+    const row = await loadCard(tx, userId, cardId);
     const tz = await userTimezone(tx, userId);
     const entryId = await insertEntry(
       tx,
       { userId, eatenAt, rawText: null, source: "card", savedMealVersionId: row.version.id, dishes: row.version.dishes },
       tz,
     );
-    // Nudge the card's usual time toward when it's actually eaten (weight ~1/5).
-    const current = row.card.typicalMinuteOfDay;
-    const updated = typicalMinute([current, current, current, current, minuteOfDay(eatenAt, tz)]);
-    await tx.update(savedMeals).set({ typicalMinuteOfDay: updated }).where(eq(savedMeals.id, cardId));
+    await nudgeTypicalTime(tx, cardId, row.card.typicalMinuteOfDay, eatenAt, tz);
     return { entryId, name: row.card.name };
+  });
+}
+
+export type EditedCardMode = "unchanged" | "today" | "new_version";
+
+/**
+ * Log an edited card.
+ * - Same ingredients and rounded grams as the card: logged as a plain card tap.
+ * - saveAsNewVersion false: logged once as "card_edited"; the card is untouched.
+ * - saveAsNewVersion true: a new version becomes the card's current one
+ *   (old versions are kept, so past entries stay accurate), then it's logged.
+ */
+export async function logEditedCard(
+  userId: string,
+  cardId: string,
+  dishes: DishSnapshot[],
+  saveAsNewVersion: boolean,
+  eatenAt = new Date(),
+) {
+  if (dishes.length === 0 || dishes.some((d) => d.items.length === 0)) throw new Error("Nothing to log");
+  const db = await getDb();
+  return db.transaction(async (tx) => {
+    const row = await loadCard(tx, userId, cardId);
+    const tz = await userTimezone(tx, userId);
+    const fp = cardFingerprint(row.card.kind, dishes);
+
+    let mode: EditedCardMode;
+    let versionId = row.version.id;
+    let source: NewEntry["source"] = "card_edited";
+
+    if (fp === row.version.fingerprint) {
+      mode = "unchanged";
+      source = "card";
+      dishes = row.version.dishes;
+    } else if (saveAsNewVersion) {
+      mode = "new_version";
+      source = "card";
+      const [{ maxNo }] = await tx
+        .select({ maxNo: sql<number>`coalesce(max(${savedMealVersions.versionNo}), 0)` })
+        .from(savedMealVersions)
+        .where(eq(savedMealVersions.savedMealId, cardId));
+      const [version] = await tx
+        .insert(savedMealVersions)
+        .values({ savedMealId: cardId, versionNo: Number(maxNo) + 1, fingerprint: fp, dishes, ...mealNutrients(dishes) })
+        .returning({ id: savedMealVersions.id });
+      versionId = version.id;
+      await tx.update(savedMeals).set({ currentVersionId: versionId }).where(eq(savedMeals.id, cardId));
+    } else {
+      mode = "today";
+    }
+
+    const entryId = await insertEntry(tx, { userId, eatenAt, rawText: null, source, savedMealVersionId: versionId, dishes }, tz);
+    await nudgeTypicalTime(tx, cardId, row.card.typicalMinuteOfDay, eatenAt, tz);
+    return { entryId, name: row.card.name, mode };
   });
 }
 

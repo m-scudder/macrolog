@@ -118,3 +118,8 @@ export function mealFingerprint(dishes: DishSnapshot[]): string {
     .sort()
     .join(" + ");
 }
+
+/** Dish cards are fingerprinted like a dish, meal cards like a meal. */
+export function cardFingerprint(kind: "dish" | "meal", dishes: DishSnapshot[]): string {
+  return kind === "dish" ? dishFingerprint(dishes.flatMap((d) => d.items)) : mealFingerprint(dishes);
+}

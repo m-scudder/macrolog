@@ -76,7 +76,9 @@ Calories, protein, carbs, fat, **fibre**. (No water, sugar or micronutrients in 
 ## Built so far (30 Nov 2026)
 Onboarding with live target calculation, Home (dashboard, cards, today's log), text logging with an editable breakdown, repeat detection for dishes and meals, one-tap card logging with Undo, deleting entries, PWA manifest, icons and service worker.
 
-**Not built yet:** the card Edit sheet (log for today / save as new version), history, settings, the accuracy-check script, a real LLM provider, Supabase login and deploy.
+Card Edit sheet: change grams, remove ingredients, add one (single small LLM call), then **Log for today** (entry marked `card_edited`, card unchanged) or **Save as new version & log** (version N+1 becomes current; old versions and past entries untouched). An edit with no real change after rounding logs as a plain tap. Undo after a new version removes the entry but keeps the version.
+
+**Not built yet:** history, settings, the accuracy-check script, a real LLM provider, Supabase login and deploy.
 
 ## Open items
 - LLM provider and API key.

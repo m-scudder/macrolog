@@ -10,7 +10,7 @@ import { localDate } from "@/lib/repeats";
 import { ageFromBirthDate, calculateTargets } from "@/lib/targets";
 import { parseMealText, PROMPT_VERSION } from "@/lib/llm";
 import { getUserId } from "@/server/auth";
-import { deleteEntry, logCard, saveLoggedMeal } from "@/server/meals";
+import { deleteEntry, logCard, logEditedCard, saveLoggedMeal } from "@/server/meals";
 import { getKnownIngredientNames } from "@/server/queries";
 
 // Every action re-checks the user: server actions are reachable by direct POST.
@@ -88,13 +88,10 @@ export type ParseMealState =
   | { ok: true; llmCallId: string; mealName: string; dishes: z.infer<typeof parsedDishSchema>[] }
   | { ok: false; error: string };
 
-export async function parseMealAction(text: string): Promise<ParseMealState> {
-  const userId = await getUserId();
-  const input = z.string().trim().min(2).max(2000).safeParse(text);
-  if (!input.success) return { ok: false, error: "Type what you ate first." };
-
+/** Runs the LLM and records the call. Shared by meal logging and adding one ingredient. */
+async function runParse(userId: string, text: string) {
   const known = await getKnownIngredientNames(userId);
-  const res = await parseMealText(input.data, known);
+  const res = await parseMealText(text, known);
 
   const db = await getDb();
   const [call] = await db
@@ -104,7 +101,7 @@ export async function parseMealAction(text: string): Promise<ParseMealState> {
       provider: res.provider,
       model: res.model,
       promptVersion: PROMPT_VERSION,
-      input: input.data,
+      input: text,
       outputJson: res.raw ?? null,
       error: res.ok ? null : res.error,
       inputTokens: res.ok ? res.usage.inputTokens : null,
@@ -114,8 +111,32 @@ export async function parseMealAction(text: string): Promise<ParseMealState> {
     })
     .returning({ id: schema.llmCalls.id });
 
+  return { res, llmCallId: call.id };
+}
+
+export async function parseMealAction(text: string): Promise<ParseMealState> {
+  const userId = await getUserId();
+  const input = z.string().trim().min(2).max(2000).safeParse(text);
+  if (!input.success) return { ok: false, error: "Type what you ate first." };
+
+  const { res, llmCallId } = await runParse(userId, input.data);
   if (!res.ok) return { ok: false, error: res.error };
-  return { ok: true, llmCallId: call.id, mealName: res.meal.mealName, dishes: res.meal.dishes };
+  return { ok: true, llmCallId, mealName: res.meal.mealName, dishes: res.meal.dishes };
+}
+
+export type ParseIngredientState =
+  | { ok: true; items: z.infer<typeof parsedDishSchema>["items"] }
+  | { ok: false; error: string };
+
+/** One small LLM call for an ingredient added while editing, e.g. "1 tsp ghee". */
+export async function parseIngredientAction(text: string): Promise<ParseIngredientState> {
+  const userId = await getUserId();
+  const input = z.string().trim().min(2).max(200).safeParse(text);
+  if (!input.success) return { ok: false, error: "Type the ingredient and amount." };
+
+  const { res } = await runParse(userId, input.data);
+  if (!res.ok) return { ok: false, error: res.error };
+  return { ok: true, items: res.meal.dishes.flatMap((d) => d.items) };
 }
 
 const saveMealInput = z.object({
@@ -152,6 +173,20 @@ export async function saveMealAction(input: z.infer<typeof saveMealInput>) {
 export async function logCardAction(cardId: string) {
   const userId = await getUserId();
   const res = await logCard(userId, z.uuid().parse(cardId));
+  refresh();
+  return res;
+}
+
+const editedCardInput = z.object({
+  cardId: z.uuid(),
+  dishes: z.array(parsedDishSchema).min(1),
+  saveAsNewVersion: z.boolean(),
+});
+
+export async function logEditedCardAction(input: z.infer<typeof editedCardInput>) {
+  const userId = await getUserId();
+  const data = editedCardInput.parse(input);
+  const res = await logEditedCard(userId, data.cardId, data.dishes, data.saveAsNewVersion);
   refresh();
   return res;
 }
