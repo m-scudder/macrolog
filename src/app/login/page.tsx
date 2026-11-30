@@ -5,7 +5,7 @@ export const metadata = { title: "Sign in · Macrolog" };
 
 async function Form({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
-  return <LoginForm notAllowed={error === "not-allowed"} />;
+  return <LoginForm urlError={error} />;
 }
 
 export default function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
@@ -15,7 +15,7 @@ export default function LoginPage({ searchParams }: { searchParams: Promise<{ er
       style={{ paddingTop: "calc(env(safe-area-inset-top) + 48px)" }}
     >
       <h1 className="text-2xl font-semibold tracking-tight">Macrolog</h1>
-      <p className="mt-1 text-sm text-muted">Sign in with a one-time code sent to your email.</p>
+      <p className="mt-1 text-sm text-muted">Sign in to your food log.</p>
       <Suspense fallback={<div className="mt-8 h-40" />}>
         <Form searchParams={searchParams} />
       </Suspense>

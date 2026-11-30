@@ -22,6 +22,7 @@ export function isAllowedEmail(email: string | undefined | null): boolean {
 export function isPublicPath(pathname: string): boolean {
   return (
     pathname === "/login" ||
+    pathname === "/auth/callback" ||
     pathname === "/manifest.webmanifest" ||
     pathname === "/sw.js" ||
     pathname === "/icon.svg" ||

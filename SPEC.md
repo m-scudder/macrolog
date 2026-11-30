@@ -14,7 +14,7 @@ Separate from Athevia, Hushly, PESCO and Accivelle.
 - No offline logging in v1 (LLM needs a connection; offline card-tap queue deferred).
 
 ## Login
-- Supabase Auth, **email + 6-digit code** (not magic link — iOS opens links in Safari, outside the installed app).
+- Supabase Auth, **email + password** (not magic link — iOS opens links in Safari, outside the installed app). A one-time email link signs in from the browser when there's no password yet; then set one in Settings. Email codes need custom SMTP to edit the template, so they're optional.
 - Sign-ups disabled; long-lived session.
 - Row-level security: each user reads/writes only their own rows.
 
@@ -93,7 +93,7 @@ Claude provider: `LLM_PROVIDER=anthropic` plus `ANTHROPIC_API_KEY` in `.env.loca
 
 History cards (`npm run history-cards`): six repeat meals picked from the old sheet (usual milk tea, tea + 6 Milk Bikis, tea + 6 Parle-G, 2 parathas, SuperYou bar, plain curd 200 g) become cards with their usual times. The sheet chooses only which meals; macros come from the app's own Claude analysis, so the "test data only" rule still holds for every number. Preview first, then `--apply`; existing cards are skipped.
 
-Login: Supabase email + code (`/login`, sign-out in Settings), optional `ALLOWED_EMAILS` allowlist. Deploy: Vercel in `bom1`, Supabase in ap-south-1; see README.
+Login: Supabase email + password, or an emailed link (`/login`; set password and sign out in Settings), optional `ALLOWED_EMAILS` allowlist. Deploy: Vercel in `bom1`, Supabase in ap-south-1; see README.
 
 ## Open items
 - Claude API key (user adds it to `.env.local`).

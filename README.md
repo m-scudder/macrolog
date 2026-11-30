@@ -30,7 +30,8 @@ To try it on your phone on the same Wi-Fi, open the "Network" URL printed by `np
 **Supabase** (project "Macrolog", region ap-south-1 / Mumbai):
 
 - Schema: the migrations in `drizzle/` plus `supabase/rls.sql` are applied as Supabase migrations of the same names. For a new migration, run `npm run db:generate`, then apply the new SQL file to the project the same way.
-- Auth: sign-ups are off, so you create each user under **Authentication → Users → Add user**. The **Magic Link** email template must contain `{{ .Token }}` so the email carries a code rather than only a link.
+- Auth: sign-ups are off, so you create each user under **Authentication → Users → Add user**. Sign-in is email + password, which works inside the installed iPhone app. "Email me a sign-in link" is the way in without a password (then set one in Settings); it needs **Authentication → URL Configuration** to have the Site URL set to the app's address and `https://<app>/auth/callback` under Redirect URLs.
+- Email codes instead of links need `{{ .Token }}` in the **Magic Link** template, and Supabase only allows editing templates once custom SMTP is set up. The login page accepts a code if the email has one.
 
 **Vercel** builds from GitHub. `vercel.json` pins functions to `bom1` (Mumbai), next to the database. Environment variables:
 
