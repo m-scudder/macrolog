@@ -21,9 +21,28 @@ No accounts or keys needed for local development:
 3. Restart `npm run dev`.
 
 The default model is Claude Opus 5.5 at effort `medium`. A typical log costs a few US cents, and the estimate for each call is saved in the `llm_calls` table. `LLM_MODEL` and `LLM_EFFORT` (`low` / `medium` / `high`) change the model and effort; use the accuracy check to compare settings before switching.
-- **Login:** a single local dev user. Supabase email-code login replaces it before deploying; production refuses to run without it.
+- **Login:** a single local dev user. With the Supabase settings below it becomes email + one-time-code login; production refuses to run without them.
 
 To try it on your phone on the same Wi-Fi, open the "Network" URL printed by `npm run dev`. Installing to the home screen needs HTTPS, which comes with the Vercel deploy.
+
+## Deploying (Supabase + Vercel)
+
+**Supabase** (project "Macrolog", region ap-south-1 / Mumbai):
+
+- Schema: the migrations in `drizzle/` plus `supabase/rls.sql` are applied as Supabase migrations of the same names. For a new migration, run `npm run db:generate`, then apply the new SQL file to the project the same way.
+- Auth: sign-ups are off, so you create each user under **Authentication → Users → Add user**. The **Magic Link** email template must contain `{{ .Token }}` so the email carries a code rather than only a link.
+
+**Vercel** builds from GitHub. `vercel.json` pins functions to `bom1` (Mumbai), next to the database. Environment variables:
+
+| Variable | Value |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Project URL (Settings → API) |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | `sb_publishable_…` key (public by design; RLS protects the data) |
+| `DATABASE_URL` | Transaction pooler URI from **Connect** (port 6543), with the database password |
+| `ALLOWED_EMAILS` | Comma-separated emails allowed to sign in |
+| `LLM_PROVIDER`, `ANTHROPIC_API_KEY` | Optional; without them logging uses the rough stand-in |
+
+`NEXT_PUBLIC_*` values are built into the app, so redeploy after changing them.
 
 ## Scripts
 
@@ -89,7 +108,9 @@ src/lib/            pure logic: nutrition maths, fingerprints, targets, repeat r
 src/lib/llm/        prompt, output schema, provider interface, mock provider
 src/lib/eval/       Food Log CSV reader and accuracy metrics
 scripts/accuracy.ts accuracy-check runner
-src/server/         auth stub, queries, meal saving + repeat detection
+src/server/         auth (Supabase or dev user), queries, meal saving + repeat detection
+src/lib/supabase/   Supabase client and login settings
+src/proxy.ts        refreshes the login session, sends signed-out visitors to /login
 src/db/             Drizzle schema and client (PGlite locally, Postgres via DATABASE_URL)
 drizzle/            SQL migrations
 supabase/rls.sql    row-level security policies for Supabase

@@ -93,7 +93,7 @@ Claude provider: `LLM_PROVIDER=anthropic` plus `ANTHROPIC_API_KEY` in `.env.loca
 
 History cards (`npm run history-cards`): six repeat meals picked from the old sheet (usual milk tea, tea + 6 Milk Bikis, tea + 6 Parle-G, 2 parathas, SuperYou bar, plain curd 200 g) become cards with their usual times. The sheet chooses only which meals; macros come from the app's own Claude analysis, so the "test data only" rule still holds for every number. Preview first, then `--apply`; existing cards are skipped.
 
-**Not built yet:** Supabase login and deploy.
+Login: Supabase email + code (`/login`, sign-out in Settings), optional `ALLOWED_EMAILS` allowlist. Deploy: Vercel in `bom1`, Supabase in ap-south-1; see README.
 
 ## Open items
 - Claude API key (user adds it to `.env.local`).

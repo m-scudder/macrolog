@@ -6,6 +6,8 @@ import { CardManager } from "@/components/CardManager";
 import { grams, kcal } from "@/lib/format";
 import { localDate } from "@/lib/repeats";
 import { ACTIVITY_LABEL } from "@/lib/targets";
+import { signOut } from "@/app/login/actions";
+import { supabaseConfig } from "@/lib/supabase/config";
 import { getUserId } from "@/server/auth";
 import { getCards, getProfile, getTargets, getUser } from "@/server/queries";
 
@@ -91,6 +93,17 @@ async function SettingsContent() {
           <p className="mt-3 text-xs text-muted">Timezone: {tz} (taken from this device when you saved your profile)</p>
         </div>
       </Section>
+
+      {supabaseConfig() && (
+        <Section title="Account">
+          <form action={signOut} className="rounded-2xl border border-line bg-surface p-4 text-sm">
+            {user?.email && <p className="text-xs text-muted">Signed in as {user.email}</p>}
+            <button type="submit" className="mt-2 font-medium text-danger">
+              Sign out
+            </button>
+          </form>
+        </Section>
+      )}
     </div>
   );
 }
