@@ -1,17 +1,17 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { renameCardAction, setCardHiddenAction } from "@/app/actions";
+import { renameCardAction, setCardStatusAction } from "@/app/actions";
 import { useToast } from "@/components/Toast";
 import { kcal, macroLine } from "@/lib/format";
 import type { CardView } from "@/server/queries";
 
 export function CardManager({ cards }: { cards: CardView[] }) {
   if (cards.length === 0) {
-    return <p className="text-sm text-muted">No cards yet. They appear after you log the same dish or meal 3 times.</p>;
+    return <p className="text-sm text-muted">No cards yet. After you log the same dish or meal 3 times, it&apos;s suggested on Home; you can also save any logged meal as a card.</p>;
   }
-  const visible = cards.filter((c) => !c.hidden);
-  const hidden = cards.filter((c) => c.hidden);
+  const visible = cards.filter((c) => c.status === "active");
+  const hidden = cards.filter((c) => c.status === "hidden");
   return (
     <div className="space-y-3">
       <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
@@ -22,7 +22,7 @@ export function CardManager({ cards }: { cards: CardView[] }) {
       </ul>
       {hidden.length > 0 && (
         <>
-          <h3 className="pt-1 text-xs font-semibold text-muted">Hidden</h3>
+          <h3 className="pt-1 text-xs font-semibold text-muted">Hidden and dismissed</h3>
           <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
             {hidden.map((c) => (
               <CardRow key={c.id} card={c} />
@@ -31,7 +31,7 @@ export function CardManager({ cards }: { cards: CardView[] }) {
         </>
       )}
       <p className="text-xs text-muted">
-        Hidden cards leave the home screen and won&apos;t be created again, even if you keep logging that meal.
+        Hidden and dismissed cards stay off the home screen and won&apos;t be suggested again, even if you keep logging that meal. Show brings one back as a card.
       </p>
     </div>
   );
@@ -59,13 +59,14 @@ function CardRow({ card }: { card: CardView }) {
 
   function toggleHidden() {
     startTransition(async () => {
-      await setCardHiddenAction(card.id, !card.hidden);
-      toast(card.hidden ? `${card.name} is back on Home` : `${card.name} hidden`);
+      const hidden = card.status === "hidden";
+      await setCardStatusAction(card.id, hidden ? "active" : "hidden");
+      toast(hidden ? `${card.name} is back on Home` : `${card.name} hidden`);
     });
   }
 
   return (
-    <li className={`px-4 py-3 ${card.hidden ? "opacity-70" : ""}`}>
+    <li className={`px-4 py-3 ${card.status === "hidden" ? "opacity-70" : ""}`}>
       {editing ? (
         <div className="flex gap-2">
           <input
@@ -104,8 +105,12 @@ function CardRow({ card }: { card: CardView }) {
             <button onClick={() => setEditing(true)} className="text-muted">
               Rename
             </button>
-            <button onClick={toggleHidden} disabled={pending} className={card.hidden ? "text-accent" : "text-muted"}>
-              {card.hidden ? "Show" : "Hide"}
+            <button
+              onClick={toggleHidden}
+              disabled={pending}
+              className={card.status === "hidden" ? "text-accent" : "text-muted"}
+            >
+              {card.status === "hidden" ? "Show" : "Hide"}
             </button>
           </div>
         </div>

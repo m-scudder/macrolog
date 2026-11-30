@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { deleteEntryAction } from "@/app/actions";
+import { deleteEntryAction, saveEntryAsCardAction } from "@/app/actions";
 import { useToast } from "@/components/Toast";
 import { clockTime, grams, kcal, macroLine } from "@/lib/format";
 import type { EntryView } from "@/server/queries";
@@ -64,6 +64,7 @@ export function TodayLog({
                     </ul>
                   </div>
                 ))}
+                <SaveAsCard entry={e} />
                 <div className="flex items-center justify-between pt-1">
                   <span className="text-[11px] text-muted">{SOURCE_LABEL[e.source]}</span>
                   <button
@@ -86,5 +87,64 @@ export function TodayLog({
         );
       })}
     </ul>
+  );
+}
+
+/** Make a card from what was logged, without waiting for 3 repeats. No LLM call. */
+function SaveAsCard({ entry }: { entry: EntryView }) {
+  const [choosing, setChoosing] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const toast = useToast();
+
+  function save(target: "meal" | number, label: string) {
+    startTransition(async () => {
+      try {
+        const res = await saveEntryAsCardAction(entry.id, target);
+        setChoosing(false);
+        toast(res.created ? `${label} saved as a card` : res.reason === "same card already exists" ? `${label} is already a card` : "A card with that name already exists. Rename it in Settings.");
+      } catch {
+        toast("Couldn't save that as a card. Try again.");
+      }
+    });
+  }
+
+  const single = entry.dishes.length === 1;
+  if (single || !choosing) {
+    return (
+      <button
+        disabled={pending}
+        onClick={() => (single ? save(0, entry.dishes[0].name) : setChoosing(true))}
+        className="text-xs font-medium text-accent disabled:opacity-40"
+      >
+        Save as card
+      </button>
+    );
+  }
+  return (
+    <div className="space-y-1.5">
+      <div className="text-xs text-muted">Save which as a card?</div>
+      <div className="flex flex-wrap gap-1.5">
+        <button
+          disabled={pending}
+          onClick={() => save("meal", "This meal")}
+          className="rounded-full border border-accent px-2.5 py-1 text-xs font-medium text-accent disabled:opacity-40"
+        >
+          Whole meal
+        </button>
+        {entry.dishes.map((d, i) => (
+          <button
+            key={i}
+            disabled={pending}
+            onClick={() => save(i, d.name)}
+            className="rounded-full border border-line px-2.5 py-1 text-xs font-medium disabled:opacity-40"
+          >
+            {d.name}
+          </button>
+        ))}
+        <button onClick={() => setChoosing(false)} className="px-1.5 text-xs text-muted">
+          Cancel
+        </button>
+      </div>
+    </div>
   );
 }

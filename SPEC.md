@@ -28,7 +28,8 @@ Calories, protein, carbs, fat, **fibre**. (No water, sugar or micronutrients in 
    LLM receives the user's existing ingredient vocabulary and must reuse those names. Structured JSON output (enforced by the API), validated again with Zod. (Current Claude models don't accept a temperature setting; consistency for repeat detection comes from the shared ingredient vocabulary and the gram rounding.)
 3. **Repeat cards (dishes and whole meals)**
    - Fingerprint = hash of sorted (canonical ingredient name, grams rounded to nearest 5 g).
-   - Computed per dish and per whole meal. After **3** identical logs, a card is created (kind = `dish` or `meal`).
+   - Computed per dish and per whole meal. After **3** identical logs it is **suggested** as a card (kind = `dish` or `meal`); nothing becomes a card until you tap **Add**. **Dismiss** means it is never suggested again (restorable in Settings).
+   - **Save as card** on any logged entry (the whole meal or one dish) makes a card straight away, with no LLM call.
    - LLM suggests the card name; user can rename.
    - Tap → logs instantly from saved values, no LLM call → "Logged · Undo" toast (~6 s). Tapping several dish cards builds up a meal.
    - **Edit** → change quantities, remove ingredients, or add one (one small LLM call for the new ingredient only) → **Log for today** (default) or **Save as new version & log**. Old versions kept.
@@ -83,6 +84,8 @@ History: past days (up to 90) with totals against the targets in force that day;
 Settings: current targets and profile summary, "Edit profile and targets" (pre-filled form; new targets apply from today, past days keep theirs), card management (rename, hide, show), CSV export of every logged ingredient, and the timezone in use.
 
 Cards are hidden rather than deleted: a hidden card leaves Home and repeat detection never re-creates it. A true delete would bring the card straight back on the next identical log, because the earlier logs still count.
+
+Suggested cards (30 Nov 2026, replacing automatic creation so the list holds only what you choose): each card has a status, `suggested`, `active` or `hidden`, which replaces the old hidden flag (migrations 0001 and 0002 carry existing data over). Home shows a Suggested row (three newest, "Show N more") with Add and Dismiss (Dismiss has Undo). The save message names what was suggested. Saving an entry that matches a suggestion or hidden card makes that card active instead of creating a duplicate.
 
 Accuracy check (`npm run accuracy`): reads the Food Log tab as CSV, sends "Ingredients / recipe" plus "Portion" through the app's LLM pipeline (growing the ingredient vocabulary row by row, like the app), and reports average error, bias, and within-10% / within-20% shares for each nutrient, per meal and per day, plus the biggest calorie differences by sheet row. Answers are cached per provider, model, prompt version and text. Reports and data stay in the git-ignored `eval/` folder.
 

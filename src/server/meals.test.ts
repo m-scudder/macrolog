@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { getDb, schema } from "@/db";
 import { mockParse } from "@/lib/llm/mock";
-import { deleteEntry, logCard, logEditedCard, saveLoggedMeal } from "./meals";
+import { deleteEntry, logCard, logEditedCard, saveEntryAsCard, saveLoggedMeal, setCardStatus } from "./meals";
 import { getCards, getDayEntries } from "./queries";
 
 // Runs against an in-memory PGlite database (PGLITE_DIR=memory:// in vitest config).
@@ -26,37 +26,80 @@ beforeAll(async () => {
 });
 
 describe("repeat cards end to end", () => {
-  it("creates dish and meal cards on the third identical log, not before", async () => {
+  it("suggests dish and meal cards on the third identical log, not before, and adds nothing on its own", async () => {
     const text = "1 cup milk tea, 6 Milk Bikis";
     const first = await logText(text, "2026-11-27T07:00:00Z"); // 12:30 IST
     const second = await logText(text, "2026-11-28T07:30:00Z"); // 13:00 IST
-    expect(first.newCards).toEqual([]);
-    expect(second.newCards).toEqual([]);
+    expect(first.suggested).toEqual([]);
+    expect(second.suggested).toEqual([]);
 
     const third = await logText(text, "2026-11-29T06:30:00Z"); // 12:00 IST
-    expect(third.newCards).toEqual([
+    expect(third.suggested).toEqual([
       { name: "Milk tea", kind: "dish" },
       { name: "Milk Bikis", kind: "dish" },
       { name: "Milk tea, Milk Bikis", kind: "meal" },
     ]);
 
-    const cards = await getCards(USER);
-    expect(cards).toHaveLength(3);
-    const meal = cards.find((c) => c.kind === "meal")!;
+    expect(await getCards(USER)).toHaveLength(0); // nothing on Home until added
+    const suggestions = await getCards(USER, { statuses: ["suggested"] });
+    expect(suggestions).toHaveLength(3);
+    const meal = suggestions.find((c) => c.kind === "meal")!;
     expect(meal.typicalMinuteOfDay).toBe(12 * 60 + 30);
     expect(meal.dishes).toHaveLength(2);
 
-    // A fourth identical log doesn't duplicate cards.
+    // A fourth identical log doesn't suggest again.
     const fourth = await logText(text, "2026-11-30T07:00:00Z");
-    expect(fourth.newCards).toEqual([]);
+    expect(fourth.suggested).toEqual([]);
+
+    // Add all three; the tests below use them as cards.
+    for (const c of suggestions) await setCardStatus(USER, c.id, "active");
     expect(await getCards(USER)).toHaveLength(3);
+    expect(await getCards(USER, { statuses: ["suggested"] })).toHaveLength(0);
+  });
+
+  it("a dismissed suggestion is never suggested again", async () => {
+    for (const d of ["2026-11-20", "2026-11-21", "2026-11-22"]) await logText("a plate of poha", `${d}T03:00:00Z`);
+    const poha = (await getCards(USER, { statuses: ["suggested"] })).find((c) => c.name === "Poha")!;
+    await setCardStatus(USER, poha.id, "hidden");
+    const again = await logText("a plate of poha", "2026-11-23T03:00:00Z");
+    expect(again.suggested).toEqual([]);
+    expect((await getCards(USER, { statuses: ["suggested", "active"] })).some((c) => c.id === poha.id)).toBe(false);
   });
 
   it("a dish repeated inside different meals still becomes a card", async () => {
     await logText("2 parathas with curd", "2026-11-26T10:00:00Z");
     await logText("2 parathas, a plate of poha", "2026-11-27T10:00:00Z");
     const res = await logText("2 parathas and 1 cup coffee", "2026-11-28T10:00:00Z");
-    expect(res.newCards).toEqual([{ name: "Paratha", kind: "dish" }]);
+    expect(res.suggested).toEqual([{ name: "Paratha", kind: "dish" }]);
+  });
+
+  it("Save as card works from the first log: a dish, the whole meal, and no duplicates", async () => {
+    const { entryId } = await logText("2 rice cakes, 2 tbsp peanut butter", "2026-11-25T12:30:00Z");
+
+    const dish = await saveEntryAsCard(USER, entryId, 1);
+    expect(dish.created).toBe(true);
+    const whole = await saveEntryAsCard(USER, entryId, "meal");
+    expect(whole.created).toBe(true);
+    expect(await saveEntryAsCard(USER, entryId, "meal")).toMatchObject({ created: false, reason: "same card already exists" });
+
+    const cards = await getCards(USER);
+    const pb = cards.find((c) => c.name === "Peanut butter")!;
+    const meal = cards.find((c) => c.name === "Rice cakes, Peanut butter")!;
+    expect(pb.kind).toBe("dish");
+    expect(meal.kind).toBe("meal");
+    expect(meal.typicalMinuteOfDay).toBe(18 * 60); // 12:30 UTC = 18:00 IST
+    // Same nutrients as what was logged.
+    const logged = (await getDayEntries(USER, "2026-11-25")).find((e) => e.id === entryId)!;
+    expect(meal.totals.kcal).toBeCloseTo(logged.totals.kcal);
+  });
+
+  it("Save as card on a suggested dish adds that suggestion instead of a duplicate", async () => {
+    for (const d of ["2026-11-10", "2026-11-11"]) await logText("200 g paneer", `${d}T14:00:00Z`);
+    const third = await logText("200 g paneer", "2026-11-12T14:00:00Z");
+    const suggestion = (await getCards(USER, { statuses: ["suggested"] })).find((c) => c.name === "Paneer")!;
+    const res = await saveEntryAsCard(USER, third.entryId, 0);
+    expect(res).toMatchObject({ created: true, cardId: suggestion.id });
+    expect((await getCards(USER)).filter((c) => c.name === "Paneer")).toHaveLength(1);
   });
 
   it("tapping a card logs saved values without the LLM, and undo removes it", async () => {

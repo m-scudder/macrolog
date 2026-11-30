@@ -1,5 +1,4 @@
 import {
-  boolean,
   date,
   doublePrecision,
   index,
@@ -33,6 +32,8 @@ export const targetSourceEnum = pgEnum("target_source", ["calculated", "manual"]
 export const nutrientSourceEnum = pgEnum("nutrient_source", ["llm", "manual"]);
 export const entrySourceEnum = pgEnum("entry_source", ["llm", "card", "card_edited"]);
 export const cardKindEnum = pgEnum("card_kind", ["dish", "meal"]);
+/** suggested: found by repeat detection, waiting for Add or Dismiss. hidden: hidden or dismissed; never suggested again. */
+export const cardStatusEnum = pgEnum("card_status", ["suggested", "active", "hidden"]);
 
 const nutrients = {
   kcal: doublePrecision("kcal").notNull(),
@@ -136,7 +137,7 @@ export const savedMeals = pgTable(
     currentVersionId: uuid("current_version_id"),
     /** Minutes after local midnight; drives card ordering on Home. */
     typicalMinuteOfDay: smallint("typical_minute_of_day").notNull(),
-    hidden: boolean("hidden").notNull().default(false),
+    status: cardStatusEnum("status").notNull().default("active"),
     createdAt,
   },
   (t) => [index("saved_meals_user_idx").on(t.userId)],

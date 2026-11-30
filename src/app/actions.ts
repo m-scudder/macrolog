@@ -10,7 +10,7 @@ import { localDate } from "@/lib/repeats";
 import { ageFromBirthDate, calculateTargets } from "@/lib/targets";
 import { parseMealText, PROMPT_VERSION } from "@/lib/llm";
 import { getUserId } from "@/server/auth";
-import { deleteEntry, logCard, logEditedCard, saveLoggedMeal } from "@/server/meals";
+import { deleteEntry, logCard, logEditedCard, saveEntryAsCard, saveLoggedMeal, setCardStatus } from "@/server/meals";
 import { getKnownIngredientNames } from "@/server/queries";
 
 // Every action re-checks the user: server actions are reachable by direct POST.
@@ -206,16 +206,23 @@ export async function renameCardAction(cardId: string, name: string) {
   refresh();
 }
 
-/** Hidden cards leave Home and are never re-created by repeat detection. */
-export async function setCardHiddenAction(cardId: string, hidden: boolean) {
+/**
+ * Add a suggestion or show a hidden card (active), dismiss/hide one (hidden:
+ * never suggested again), or undo a dismiss (suggested).
+ */
+export async function setCardStatusAction(cardId: string, status: "suggested" | "active" | "hidden") {
   const userId = await getUserId();
-  const id = z.uuid().parse(cardId);
-  const db = await getDb();
-  await db
-    .update(schema.savedMeals)
-    .set({ hidden: z.boolean().parse(hidden) })
-    .where(and(eq(schema.savedMeals.id, id), eq(schema.savedMeals.userId, userId)));
+  await setCardStatus(userId, z.uuid().parse(cardId), z.enum(["suggested", "active", "hidden"]).parse(status));
   refresh();
+}
+
+/** "Save as card" on a logged entry: the whole meal or one dish (by position). */
+export async function saveEntryAsCardAction(entryId: string, target: "meal" | number) {
+  const userId = await getUserId();
+  const t = z.union([z.literal("meal"), z.number().int().min(0)]).parse(target);
+  const res = await saveEntryAsCard(userId, z.uuid().parse(entryId), t);
+  refresh();
+  return res;
 }
 
 export async function deleteEntryAction(entryId: string) {

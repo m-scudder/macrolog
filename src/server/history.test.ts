@@ -51,19 +51,21 @@ describe("day summaries", () => {
 });
 
 describe("hidden cards", () => {
-  it("are left out of Home and not re-created by further logs", async () => {
+  it("are left out of Home and not suggested again by further logs", async () => {
     for (const d of ["2026-11-20", "2026-11-21", "2026-11-22"]) await log("200 g paneer", `${d}T08:00:00Z`);
-    const card = (await getCards(USER)).find((c) => c.name === "Paneer")!;
+    const card = (await getCards(USER, { statuses: ["suggested"] })).find((c) => c.name === "Paneer")!;
     expect(card).toBeDefined();
 
     const db = await getDb();
-    await db.update(schema.savedMeals).set({ hidden: true }).where(eq(schema.savedMeals.id, card.id));
+    await db.update(schema.savedMeals).set({ status: "active" }).where(eq(schema.savedMeals.id, card.id));
+    expect((await getCards(USER)).some((c) => c.id === card.id)).toBe(true);
+    await db.update(schema.savedMeals).set({ status: "hidden" }).where(eq(schema.savedMeals.id, card.id));
 
     expect((await getCards(USER)).some((c) => c.id === card.id)).toBe(false);
-    expect((await getCards(USER, { includeHidden: true })).some((c) => c.id === card.id)).toBe(true);
+    expect((await getCards(USER, { statuses: ["active", "hidden"] })).some((c) => c.id === card.id)).toBe(true);
 
     const again = await log("200 g paneer", "2026-11-23T08:00:00Z");
-    expect(again.newCards).toEqual([]);
+    expect(again.suggested).toEqual([]);
   });
 });
 
@@ -78,7 +80,7 @@ describe("cards created directly (history import)", () => {
     expect(await getKnownIngredientNames(USER)).toContain("whole wheat paratha");
 
     const again = await createCardFromDishes(USER, "dish", "Parathas again", dishes, 15 * 60);
-    expect(again).toEqual({ created: false, reason: "same card already exists" });
+    expect(again).toMatchObject({ created: false, reason: "same card already exists" });
     const sameName = await createCardFromDishes(USER, "dish", "2 parathas", mockParse("3 parathas").dishes, 600);
     expect(sameName.created).toBe(false);
   });

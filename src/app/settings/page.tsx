@@ -40,7 +40,7 @@ async function SettingsContent() {
   const tz = user?.timezone ?? "UTC";
   const [targets, cards] = await Promise.all([
     getTargets(userId, localDate(new Date(), tz)),
-    getCards(userId, { includeHidden: true }),
+    getCards(userId, { statuses: ["active", "hidden"] }),
   ]);
 
   return (

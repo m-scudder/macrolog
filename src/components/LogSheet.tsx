@@ -16,13 +16,16 @@ import { kcal, macroLine } from "@/lib/format";
 
 type Phase = "input" | "review";
 
-/** "Logged · New cards: Milk tea, Milk Bikis, and this whole meal" */
-function newCardsMessage(cards: { name: string; kind: "dish" | "meal" }[]): string {
+/** Keep a suggestion message up a little longer so it can be read. */
+const cardsSuggested = (cards: unknown[]) => (cards.length ? 8000 : 4000);
+
+/** "Logged · Milk tea, Milk Bikis and this whole meal could be cards" */
+function suggestedMessage(cards: { name: string; kind: "dish" | "meal" }[]): string {
   if (cards.length === 0) return "Logged";
   const parts = cards.filter((c) => c.kind === "dish").map((c) => c.name);
   if (cards.some((c) => c.kind === "meal")) parts.push("this whole meal");
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
-  return `Logged · New card${cards.length > 1 ? "s" : ""}: ${list}`;
+  return `Logged · ${list} could be ${cards.length > 1 ? "cards" : "a card"}. See Suggested.`;
 }
 
 export function LogSheet() {
@@ -72,7 +75,7 @@ export function LogSheet() {
       try {
         const res = await saveMealAction({ text, llmCallId, mealName, dishes: fromEditable(dishes) });
         reset();
-        toast(newCardsMessage(res.newCards));
+        toast(suggestedMessage(res.suggested), undefined, cardsSuggested(res.suggested));
       } catch {
         setError("Couldn't save. Try again.");
       }

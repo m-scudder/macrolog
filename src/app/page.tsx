@@ -4,6 +4,7 @@ import { PageShell } from "@/components/AppNav";
 import { CardsRow } from "@/components/CardsRow";
 import { Dashboard } from "@/components/Dashboard";
 import { LogSheet } from "@/components/LogSheet";
+import { SuggestedCards } from "@/components/SuggestedCards";
 import { TodayLog } from "@/components/TodayLog";
 import { sumNutrients } from "@/lib/nutrition";
 import { localDate, minuteOfDay, orderCards } from "@/lib/repeats";
@@ -29,10 +30,11 @@ async function HomeContent() {
   const tz = user?.timezone ?? "UTC";
   const now = new Date();
   const today = localDate(now, tz);
-  const [targets, entries, cards] = await Promise.all([
+  const [targets, entries, cards, suggested] = await Promise.all([
     getTargets(userId, today),
     getDayEntries(userId, today),
     getCards(userId),
+    getCards(userId, { statuses: ["suggested"] }),
   ]);
   if (!targets) redirect("/onboarding");
 
@@ -47,6 +49,8 @@ async function HomeContent() {
       </header>
 
       <Dashboard eaten={eaten} targets={pickNutrients(targets)} />
+
+      <SuggestedCards cards={suggested} />
 
       <section className="space-y-2">
         <h2 className="text-sm font-semibold">Your meals</h2>

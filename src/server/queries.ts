@@ -98,7 +98,8 @@ export type CardView = {
   id: string;
   kind: "dish" | "meal";
   name: string;
-  hidden: boolean;
+  status: "suggested" | "active" | "hidden";
+  createdAt: Date;
   typicalMinuteOfDay: number;
   versionId: string;
   versionNo: number;
@@ -106,20 +107,24 @@ export type CardView = {
   dishes: DishSnapshot[];
 };
 
-/** Visible cards for Home; pass includeHidden for Settings. */
-export async function getCards(userId: string, { includeHidden = false } = {}): Promise<CardView[]> {
+/** Active cards by default; pass statuses for suggestions (Home) or hidden ones (Settings). */
+export async function getCards(
+  userId: string,
+  { statuses = ["active"] }: { statuses?: CardView["status"][] } = {},
+): Promise<CardView[]> {
   const db = await getDb();
   const rows = await db
     .select({ card: savedMeals, version: savedMealVersions })
     .from(savedMeals)
     .innerJoin(savedMealVersions, eq(savedMealVersions.id, savedMeals.currentVersionId))
-    .where(and(eq(savedMeals.userId, userId), includeHidden ? undefined : eq(savedMeals.hidden, false)))
+    .where(and(eq(savedMeals.userId, userId), inArray(savedMeals.status, statuses)))
     .orderBy(asc(savedMeals.name));
   return rows.map(({ card, version }) => ({
     id: card.id,
     kind: card.kind,
     name: card.name,
-    hidden: card.hidden,
+    status: card.status,
+    createdAt: card.createdAt,
     typicalMinuteOfDay: card.typicalMinuteOfDay,
     versionId: version.id,
     versionNo: version.versionNo,

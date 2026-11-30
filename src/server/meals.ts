@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/db";
 import {
   cardFingerprint,
@@ -88,14 +88,19 @@ async function insertEntry(tx: Tx, e: NewEntry, tz: string): Promise<string> {
   return entry.id;
 }
 
-async function cardExists(tx: Tx, userId: string, kind: "dish" | "meal", fingerprint: string) {
+/** The card (any status) whose current or past version has this fingerprint. */
+async function findCard(tx: Tx, userId: string, kind: "dish" | "meal", fingerprint: string) {
   const [row] = await tx
-    .select({ id: savedMeals.id })
+    .select({ id: savedMeals.id, status: savedMeals.status })
     .from(savedMealVersions)
     .innerJoin(savedMeals, eq(savedMeals.id, savedMealVersions.savedMealId))
     .where(and(eq(savedMeals.userId, userId), eq(savedMeals.kind, kind), eq(savedMealVersions.fingerprint, fingerprint)))
     .limit(1);
-  return Boolean(row);
+  return row ?? null;
+}
+
+async function cardExists(tx: Tx, userId: string, kind: "dish" | "meal", fingerprint: string) {
+  return (await findCard(tx, userId, kind, fingerprint)) !== null;
 }
 
 async function createCard(
@@ -106,10 +111,11 @@ async function createCard(
   dishes: DishSnapshot[],
   fingerprint: string,
   minutes: number[],
+  status: "suggested" | "active",
 ) {
   const [card] = await tx
     .insert(savedMeals)
-    .values({ userId, kind, name: name.slice(0, 60), typicalMinuteOfDay: typicalMinute(minutes) })
+    .values({ userId, kind, name: name.slice(0, 60), typicalMinuteOfDay: typicalMinute(minutes), status })
     .returning({ id: savedMeals.id });
   const [version] = await tx
     .insert(savedMealVersions)
@@ -119,8 +125,10 @@ async function createCard(
 }
 
 /**
- * After an LLM-logged entry, turn any dish or whole meal seen CARD_THRESHOLD
- * times into a card. Only LLM logs count; card taps never create cards.
+ * After an LLM-logged entry, suggest any dish or whole meal seen CARD_THRESHOLD
+ * times as a card; it shows on Home until you Add or Dismiss it. Only LLM logs
+ * count; card taps never create suggestions. A dismissed or hidden card is
+ * never suggested again.
  */
 async function detectRepeats(tx: Tx, userId: string, entryId: string, e: NewEntry, tz: string, mealName: string) {
   const created: { name: string; kind: "dish" | "meal" }[] = [];
@@ -145,7 +153,7 @@ async function detectRepeats(tx: Tx, userId: string, entryId: string, e: NewEntr
         ),
       );
     if (shouldCreateCard(prior.length, await cardExists(tx, userId, "dish", fp))) {
-      await createCard(tx, userId, "dish", dish.name, [dish], fp, [...prior.map((p) => minuteOfDay(p.eatenAt, tz)), now]);
+      await createCard(tx, userId, "dish", dish.name, [dish], fp, [...prior.map((p) => minuteOfDay(p.eatenAt, tz)), now], "suggested");
       created.push({ name: dish.name, kind: "dish" });
     }
   }
@@ -165,21 +173,21 @@ async function detectRepeats(tx: Tx, userId: string, entryId: string, e: NewEntr
         ),
       );
     if (shouldCreateCard(prior.length, await cardExists(tx, userId, "meal", fp))) {
-      await createCard(tx, userId, "meal", mealName, e.dishes, fp, [...prior.map((p) => minuteOfDay(p.eatenAt, tz)), now]);
+      await createCard(tx, userId, "meal", mealName, e.dishes, fp, [...prior.map((p) => minuteOfDay(p.eatenAt, tz)), now], "suggested");
       created.push({ name: mealName, kind: "meal" });
     }
   }
   return created;
 }
 
-/** Save an LLM-parsed (and possibly user-adjusted) meal. Returns any new card names. */
+/** Save an LLM-parsed (and possibly user-adjusted) meal. Returns any new card suggestions. */
 export async function saveLoggedMeal(e: NewEntry & { mealName: string }) {
   const db = await getDb();
   return db.transaction(async (tx) => {
     const tz = await userTimezone(tx, e.userId);
     const entryId = await insertEntry(tx, e, tz);
-    const newCards = e.source === "llm" ? await detectRepeats(tx, e.userId, entryId, e, tz, e.mealName) : [];
-    return { entryId, newCards };
+    const suggested = e.source === "llm" ? await detectRepeats(tx, e.userId, entryId, e, tz, e.mealName) : [];
+    return { entryId, suggested };
   });
 }
 
@@ -279,9 +287,10 @@ export async function deleteEntry(userId: string, entryId: string) {
 }
 
 /**
- * Create a card directly, without three logs (used to bring over repeat meals
- * from the old spreadsheet, with macros freshly computed by the app's LLM).
- * Skips a card whose fingerprint or name already exists, hidden ones included.
+ * Create an active card directly, without waiting for three logs: "Save as
+ * card" on an entry, and the old-sheet import (with macros freshly computed by
+ * the app's LLM). If the same dish or meal already exists as a suggestion or a
+ * hidden card, that card is made active instead of adding a duplicate.
  */
 export async function createCardFromDishes(
   userId: string,
@@ -289,12 +298,17 @@ export async function createCardFromDishes(
   name: string,
   dishes: DishSnapshot[],
   typicalMinuteOfDay: number,
-): Promise<{ created: boolean; reason?: string }> {
+): Promise<{ created: boolean; cardId?: string; reason?: string }> {
   if (dishes.length === 0 || dishes.some((d) => d.items.length === 0)) throw new Error("Nothing to save");
   const db = await getDb();
   return db.transaction(async (tx) => {
     const fp = cardFingerprint(kind, dishes);
-    if (await cardExists(tx, userId, kind, fp)) return { created: false, reason: "same card already exists" };
+    const existing = await findCard(tx, userId, kind, fp);
+    if (existing?.status === "active") return { created: false, cardId: existing.id, reason: "same card already exists" };
+    if (existing) {
+      await tx.update(savedMeals).set({ status: "active" }).where(eq(savedMeals.id, existing.id));
+      return { created: true, cardId: existing.id };
+    }
     const [sameName] = await tx
       .select({ id: savedMeals.id })
       .from(savedMeals)
@@ -307,7 +321,65 @@ export async function createCardFromDishes(
         .values({ userId, canonicalName: normaliseName(item.canonicalName), ...item.per100g, source: "llm" })
         .onConflictDoNothing();
     }
-    await createCard(tx, userId, kind, name, dishes, fp, [typicalMinuteOfDay]);
-    return { created: true };
+    await createCard(tx, userId, kind, name, dishes, fp, [typicalMinuteOfDay], "active");
+    const created = await findCard(tx, userId, kind, fp);
+    return { created: true, cardId: created?.id };
   });
+}
+
+/** Add (-> active), dismiss/hide (-> hidden), or undo a dismiss (-> suggested). */
+export async function setCardStatus(userId: string, cardId: string, status: "suggested" | "active" | "hidden") {
+  const db = await getDb();
+  await db
+    .update(savedMeals)
+    .set({ status })
+    .where(and(eq(savedMeals.id, cardId), eq(savedMeals.userId, userId)));
+}
+
+/**
+ * "Save as card" on a logged entry: the whole meal, or one of its dishes
+ * (by position). Uses exactly what was logged, so no LLM call.
+ */
+export async function saveEntryAsCard(userId: string, entryId: string, target: "meal" | number) {
+  const db = await getDb();
+  const [entry] = await db
+    .select({ eatenAt: logEntries.eatenAt })
+    .from(logEntries)
+    .where(and(eq(logEntries.id, entryId), eq(logEntries.userId, userId)));
+  if (!entry) throw new Error("Entry not found");
+
+  const dishRows = await db.select().from(logDishes).where(eq(logDishes.logEntryId, entryId)).orderBy(logDishes.position);
+  const itemRows = dishRows.length
+    ? await db.select().from(logItems).where(inArray(logItems.logDishId, dishRows.map((d) => d.id))).orderBy(logItems.position)
+    : [];
+  const dishes: DishSnapshot[] = dishRows.map((d) => ({
+    name: d.name,
+    items: itemRows
+      .filter((i) => i.logDishId === d.id)
+      .map((i) => ({
+        canonicalName: i.canonicalName,
+        displayName: i.displayName,
+        quantity: i.quantity,
+        unit: i.unit,
+        grams: i.grams,
+        // Stored values are totals for the grams eaten; cards keep per-100 g.
+        per100g: {
+          kcal: (i.kcal * 100) / i.grams,
+          proteinG: (i.proteinG * 100) / i.grams,
+          carbsG: (i.carbsG * 100) / i.grams,
+          fatG: (i.fatG * 100) / i.grams,
+          fibreG: (i.fibreG * 100) / i.grams,
+        },
+      })),
+  }));
+
+  const [tz] = await db.select({ tz: users.timezone }).from(users).where(eq(users.id, userId));
+  const minute = minuteOfDay(entry.eatenAt, tz?.tz ?? "UTC");
+  if (target === "meal") {
+    if (dishes.length < 2) return saveEntryAsCard(userId, entryId, 0);
+    return createCardFromDishes(userId, "meal", dishes.map((d) => d.name).join(", "), dishes, minute);
+  }
+  const dish = dishes[target];
+  if (!dish) throw new Error("Dish not found");
+  return createCardFromDishes(userId, "dish", dish.name, [dish], minute);
 }

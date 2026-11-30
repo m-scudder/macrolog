@@ -16,7 +16,7 @@ export function CardsRow({ cards }: { cards: CardView[] }) {
   if (cards.length === 0) {
     return (
       <p className="rounded-xl border border-dashed border-line px-4 py-3 text-sm text-muted">
-        Meals and dishes you log 3 times with the same quantities show up here for one-tap logging.
+        Cards you add show up here for one-tap logging. Log the same meal 3 times and it&apos;s suggested, or open any logged meal and tap Save as card.
       </p>
     );
   }
