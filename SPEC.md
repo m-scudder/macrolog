@@ -78,7 +78,13 @@ Onboarding with live target calculation, Home (dashboard, cards, today's log), t
 
 Card Edit sheet: change grams, remove ingredients, add one (single small LLM call), then **Log for today** (entry marked `card_edited`, card unchanged) or **Save as new version & log** (version N+1 becomes current; old versions and past entries untouched). An edit with no real change after rounding logs as a plain tap. Undo after a new version removes the entry but keeps the version.
 
-**Not built yet:** history, settings, the accuracy-check script, a real LLM provider, Supabase login and deploy.
+History: past days (up to 90) with totals against the targets in force that day; tap a day for its dashboard and entries (entries can be deleted there too).
+
+Settings: current targets and profile summary, "Edit profile and targets" (pre-filled form; new targets apply from today, past days keep theirs), card management (rename, hide, show), CSV export of every logged ingredient, and the timezone in use.
+
+Cards are hidden rather than deleted: a hidden card leaves Home and repeat detection never re-creates it. A true delete would bring the card straight back on the next identical log, because the earlier logs still count.
+
+**Not built yet:** the accuracy-check script, a real LLM provider, Supabase login and deploy.
 
 ## Open items
 - LLM provider and API key.

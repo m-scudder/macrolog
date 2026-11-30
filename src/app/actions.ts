@@ -27,6 +27,7 @@ const profileInput = z.object({
   paceKgPerWeek: z.coerce.number().min(0).max(1),
   activityLevel: z.enum(["sedentary", "light", "moderate", "active", "very_active"]),
   timezone: z.string().min(1).max(64),
+  returnTo: z.enum(["/", "/settings"]).default("/"),
   // Optional manual overrides of the calculated targets.
   kcal: z.coerce.number().min(800).max(6000).optional(),
   proteinG: z.coerce.number().min(0).max(500).optional(),
@@ -79,7 +80,7 @@ export async function saveProfileAction(_prev: SaveProfileState, form: FormData)
       effectiveFrom: localDate(new Date(), p.timezone),
     });
   });
-  redirect("/");
+  redirect(p.returnTo);
 }
 
 // ---------- logging ----------
@@ -189,6 +190,32 @@ export async function logEditedCardAction(input: z.infer<typeof editedCardInput>
   const res = await logEditedCard(userId, data.cardId, data.dishes, data.saveAsNewVersion);
   refresh();
   return res;
+}
+
+// ---------- card management ----------
+
+export async function renameCardAction(cardId: string, name: string) {
+  const userId = await getUserId();
+  const id = z.uuid().parse(cardId);
+  const clean = z.string().trim().min(1).max(60).parse(name);
+  const db = await getDb();
+  await db
+    .update(schema.savedMeals)
+    .set({ name: clean })
+    .where(and(eq(schema.savedMeals.id, id), eq(schema.savedMeals.userId, userId)));
+  refresh();
+}
+
+/** Hidden cards leave Home and are never re-created by repeat detection. */
+export async function setCardHiddenAction(cardId: string, hidden: boolean) {
+  const userId = await getUserId();
+  const id = z.uuid().parse(cardId);
+  const db = await getDb();
+  await db
+    .update(schema.savedMeals)
+    .set({ hidden: z.boolean().parse(hidden) })
+    .where(and(eq(schema.savedMeals.id, id), eq(schema.savedMeals.userId, userId)));
+  refresh();
 }
 
 export async function deleteEntryAction(entryId: string) {

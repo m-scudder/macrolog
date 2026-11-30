@@ -30,3 +30,10 @@ export function timeLabel(minute: number): string {
 export function clockTime(date: Date, timeZone: string): string {
   return new Intl.DateTimeFormat("en-IN", { timeZone, hour: "numeric", minute: "2-digit" }).format(date);
 }
+
+/** "2026-11-29" -> "Sun, 29 Nov" (the date string is already the user's local day). */
+export function dayLabel(date: string): string {
+  return new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(
+    new Date(date + "T00:00:00Z"),
+  );
+}

@@ -25,6 +25,10 @@ To try it on your phone on the same Wi-Fi, open the "Network" URL printed by `np
 | `npm run typecheck` / `npm run lint` | Static checks |
 | `npm run db:generate` | New migration in `drizzle/` after editing `src/db/schema.ts` |
 | `npm run icons` | Regenerate PNG icons from `public/icon.svg` |
+| `npm run seed:demo` | Fill a separate demo database (`.data/pglite-demo`) with a week of fake logs |
+| `npm run start:demo` | Run the built app on port 3001 against that demo database (run `npm run build` first) |
+
+The demo database never touches your real data in `.data/pglite`.
 
 ## Layout
 

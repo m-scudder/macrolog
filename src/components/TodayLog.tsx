@@ -8,13 +8,21 @@ import type { EntryView } from "@/server/queries";
 
 const SOURCE_LABEL = { llm: "Typed", card: "Card", card_edited: "Card, edited" } as const;
 
-export function TodayLog({ entries, timeZone }: { entries: EntryView[]; timeZone: string }) {
+export function TodayLog({
+  entries,
+  timeZone,
+  emptyText = "Nothing logged yet today. Tap + to add what you ate.",
+}: {
+  entries: EntryView[];
+  timeZone: string;
+  emptyText?: string;
+}) {
   const [open, setOpen] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const toast = useToast();
 
   if (entries.length === 0) {
-    return <p className="text-sm text-muted">Nothing logged yet today. Tap + to add what you ate.</p>;
+    return <p className="text-sm text-muted">{emptyText}</p>;
   }
 
   return (

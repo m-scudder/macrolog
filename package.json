@@ -12,7 +12,9 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "icons": "node scripts/make-icons.mjs"
+    "icons": "node scripts/make-icons.mjs",
+    "seed:demo": "rm -rf .data/pglite-demo && PGLITE_DIR=$PWD/.data/pglite-demo vitest run --config vitest.seed.config.mts",
+    "start:demo": "PGLITE_DIR=$PWD/.data/pglite-demo ALLOW_DEV_USER=1 next start -p 3001"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",

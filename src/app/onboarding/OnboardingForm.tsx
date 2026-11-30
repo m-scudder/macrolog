@@ -71,21 +71,47 @@ function Field({ label, children, hint }: { label: string; children: React.React
 const inputCls =
   "w-full rounded-lg border border-line bg-surface px-3 py-2.5 outline-none focus:border-accent tabular";
 
-export function OnboardingForm() {
+export type ProfileInitial = {
+  sex: Sex;
+  birthDate: string;
+  heightCm: number;
+  weightKg: number;
+  targetWeightKg: number;
+  goal: Goal;
+  paceKgPerWeek: number;
+  activityLevel: ActivityLevel;
+  /** Present when the current targets were set by hand. */
+  manualTargets?: Record<TargetKey, number>;
+};
+
+export function OnboardingForm({
+  initial,
+  returnTo = "/",
+  submitLabel = "Save and start logging",
+}: {
+  initial?: ProfileInitial;
+  returnTo?: "/" | "/settings";
+  submitLabel?: string;
+}) {
   const [state, formAction, pending] = useActionState<SaveProfileState, FormData>(saveProfileAction, {});
-  const [sex, setSex] = useState<Sex>("male");
-  const [birthDate, setBirthDate] = useState("");
-  const [heightCm, setHeightCm] = useState("");
-  const [weightKg, setWeightKg] = useState("");
-  const [targetWeightKg, setTargetWeightKg] = useState("");
-  const [goal, setGoal] = useState<Goal>("lose");
-  const [pace, setPace] = useState(0.5);
-  const [activity, setActivity] = useState<ActivityLevel>("light");
-  const [overrides, setOverrides] = useState<Partial<Record<TargetKey, string>>>({});
+  const [sex, setSex] = useState<Sex>(initial?.sex ?? "male");
+  const [birthDate, setBirthDate] = useState(initial?.birthDate ?? "");
+  const [heightCm, setHeightCm] = useState(initial ? String(initial.heightCm) : "");
+  const [weightKg, setWeightKg] = useState(initial ? String(initial.weightKg) : "");
+  const [targetWeightKg, setTargetWeightKg] = useState(initial ? String(initial.targetWeightKg) : "");
+  const [goal, setGoal] = useState<Goal>(initial?.goal ?? "lose");
+  const [pace, setPace] = useState(initial && initial.paceKgPerWeek > 0 ? initial.paceKgPerWeek : 0.5);
+  const [activity, setActivity] = useState<ActivityLevel>(initial?.activityLevel ?? "light");
+  const [overrides, setOverrides] = useState<Partial<Record<TargetKey, string>>>(() =>
+    initial?.manualTargets
+      ? Object.fromEntries(Object.entries(initial.manualTargets).map(([k, v]) => [k, String(v)]))
+      : {},
+  );
 
   // The device's timezone decides where "today" starts and ends.
   function submit(form: FormData) {
     form.set("timezone", Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC");
+    form.set("returnTo", returnTo);
     return formAction(form);
   }
 
@@ -244,7 +270,7 @@ export function OnboardingForm() {
         disabled={!calc || pending}
         className="w-full rounded-xl bg-accent py-3.5 font-semibold text-accent-ink disabled:opacity-40"
       >
-        {pending ? "Saving…" : "Save and start logging"}
+        {pending ? "Saving…" : submitLabel}
       </button>
     </form>
   );

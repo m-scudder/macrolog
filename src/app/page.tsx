@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { PageShell } from "@/components/AppNav";
 import { CardsRow } from "@/components/CardsRow";
 import { Dashboard } from "@/components/Dashboard";
 import { LogSheet } from "@/components/LogSheet";
@@ -11,15 +12,12 @@ import { getCards, getDayEntries, getProfile, getTargets, getUser, pickNutrients
 
 export default function HomePage() {
   return (
-    <main
-      className="mx-auto w-full max-w-lg px-4 pb-32"
-      style={{ paddingTop: "calc(env(safe-area-inset-top) + 16px)" }}
-    >
+    <PageShell>
       <Suspense fallback={<HomeSkeleton />}>
         <HomeContent />
       </Suspense>
       <LogSheet />
-    </main>
+    </PageShell>
   );
 }
 

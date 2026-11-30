@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNull, lte } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { DishSnapshot, Nutrients } from "@/lib/nutrition";
 
@@ -98,6 +98,7 @@ export type CardView = {
   id: string;
   kind: "dish" | "meal";
   name: string;
+  hidden: boolean;
   typicalMinuteOfDay: number;
   versionId: string;
   versionNo: number;
@@ -105,17 +106,20 @@ export type CardView = {
   dishes: DishSnapshot[];
 };
 
-export async function getCards(userId: string): Promise<CardView[]> {
+/** Visible cards for Home; pass includeHidden for Settings. */
+export async function getCards(userId: string, { includeHidden = false } = {}): Promise<CardView[]> {
   const db = await getDb();
   const rows = await db
     .select({ card: savedMeals, version: savedMealVersions })
     .from(savedMeals)
     .innerJoin(savedMealVersions, eq(savedMealVersions.id, savedMeals.currentVersionId))
-    .where(and(eq(savedMeals.userId, userId), eq(savedMeals.hidden, false)));
+    .where(and(eq(savedMeals.userId, userId), includeHidden ? undefined : eq(savedMeals.hidden, false)))
+    .orderBy(asc(savedMeals.name));
   return rows.map(({ card, version }) => ({
     id: card.id,
     kind: card.kind,
     name: card.name,
+    hidden: card.hidden,
     typicalMinuteOfDay: card.typicalMinuteOfDay,
     versionId: version.id,
     versionNo: version.versionNo,
@@ -132,4 +136,88 @@ export async function getKnownIngredientNames(userId: string): Promise<string[]>
     .where(eq(ingredients.userId, userId))
     .orderBy(asc(ingredients.canonicalName));
   return rows.map((r) => r.name);
+}
+
+// ---------- history ----------
+
+export type DaySummary = { date: string; entries: number; totals: Nutrients };
+
+/** Per-day totals before `beforeDate`, newest first. */
+export async function getDaySummaries(userId: string, beforeDate: string, limit = 90): Promise<DaySummary[]> {
+  const db = await getDb();
+  const rows = await db
+    .select({
+      date: logEntries.localDate,
+      entries: sql<number>`count(*)::int`,
+      kcal: sql<number>`sum(${logEntries.kcal})`,
+      proteinG: sql<number>`sum(${logEntries.proteinG})`,
+      carbsG: sql<number>`sum(${logEntries.carbsG})`,
+      fatG: sql<number>`sum(${logEntries.fatG})`,
+      fibreG: sql<number>`sum(${logEntries.fibreG})`,
+    })
+    .from(logEntries)
+    .where(and(eq(logEntries.userId, userId), isNull(logEntries.deletedAt), lt(logEntries.localDate, beforeDate)))
+    .groupBy(logEntries.localDate)
+    .orderBy(desc(logEntries.localDate))
+    .limit(limit);
+  return rows.map((r) => ({
+    date: r.date,
+    entries: Number(r.entries),
+    totals: {
+      kcal: Number(r.kcal),
+      proteinG: Number(r.proteinG),
+      carbsG: Number(r.carbsG),
+      fatG: Number(r.fatG),
+      fibreG: Number(r.fibreG),
+    },
+  }));
+}
+
+export type TargetRow = Nutrients & { effectiveFrom: string };
+
+/** All target changes, oldest first; pair with targetsOn(). */
+export async function getTargetsHistory(userId: string): Promise<TargetRow[]> {
+  const db = await getDb();
+  const rows = await db
+    .select()
+    .from(targets)
+    .where(eq(targets.userId, userId))
+    .orderBy(asc(targets.effectiveFrom), asc(targets.createdAt));
+  return rows.map((t) => ({ ...pickNutrients(t), effectiveFrom: t.effectiveFrom }));
+}
+
+/** Targets in force on `date`: the last change on or before it (or the first ever, for older days). */
+export function targetsOn(date: string, history: TargetRow[]): Nutrients | null {
+  let found: TargetRow | null = null;
+  for (const t of history) {
+    if (t.effectiveFrom <= date) found = t;
+    else break;
+  }
+  return found ?? history[0] ?? null;
+}
+
+// ---------- export ----------
+
+export async function getExportRows(userId: string) {
+  const db = await getDb();
+  return db
+    .select({
+      date: logEntries.localDate,
+      eatenAt: logEntries.eatenAt,
+      source: logEntries.source,
+      typed: logEntries.rawText,
+      dish: logDishes.name,
+      ingredient: logItems.canonicalName,
+      grams: logItems.grams,
+      kcal: logItems.kcal,
+      proteinG: logItems.proteinG,
+      carbsG: logItems.carbsG,
+      fatG: logItems.fatG,
+      fibreG: logItems.fibreG,
+    })
+    .from(logItems)
+    .innerJoin(logDishes, eq(logDishes.id, logItems.logDishId))
+    .innerJoin(logEntries, eq(logEntries.id, logDishes.logEntryId))
+    .where(and(eq(logEntries.userId, userId), isNull(logEntries.deletedAt)))
+    .orderBy(asc(logEntries.eatenAt), asc(logDishes.position), asc(logItems.position));
 }

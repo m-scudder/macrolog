@@ -1,14 +1,15 @@
 import { MACROS, grams, kcal } from "@/lib/format";
 import type { Nutrients } from "@/lib/nutrition";
 
-function Bar({ value, target, color }: { value: number; target: number; color: string }) {
+/** `overColor` replaces the bar colour past the target; macros keep their own colour and flag the number instead. */
+function Bar({ value, target, color, overColor }: { value: number; target: number; color: string; overColor?: string }) {
   const pct = target > 0 ? Math.min(100, (value / target) * 100) : 0;
   const over = target > 0 && value > target;
   return (
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-2">
       <div
         className="h-full rounded-full"
-        style={{ width: `${pct}%`, background: over ? "var(--danger)" : color }}
+        style={{ width: `${pct}%`, background: over && overColor ? overColor : color }}
       />
     </div>
   );
@@ -31,7 +32,7 @@ export function Dashboard({ eaten, targets }: { eaten: Nutrients; targets: Nutri
         </div>
       </div>
       <div className="mt-3">
-        <Bar value={eaten.kcal} target={targets.kcal} color="var(--c-kcal)" />
+        <Bar value={eaten.kcal} target={targets.kcal} color="var(--c-kcal)" overColor="var(--danger)" />
       </div>
 
       <div className="mt-4 grid grid-cols-4 gap-3">
@@ -39,7 +40,9 @@ export function Dashboard({ eaten, targets }: { eaten: Nutrients; targets: Nutri
           <div key={m.key}>
             <div className="text-xs text-muted">{m.label}</div>
             <div className="tabular mt-0.5 text-sm font-medium">
-              {grams(eaten[m.key])}
+              <span className={targets[m.key] > 0 && eaten[m.key] > targets[m.key] ? "text-danger" : undefined}>
+                {grams(eaten[m.key])}
+              </span>
               <span className="font-normal text-muted">/{grams(targets[m.key])}g</span>
             </div>
             <div className="mt-1.5">
