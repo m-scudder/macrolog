@@ -6,12 +6,12 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { parsedDishSchema } from "@/lib/llm/schema";
-import { localDate } from "@/lib/repeats";
+import { eatenAtFor, isLoggableDay, localDate } from "@/lib/repeats";
 import { ageFromBirthDate, calculateTargets } from "@/lib/targets";
 import { parseMealText, PROMPT_VERSION } from "@/lib/llm";
 import { getUserId } from "@/server/auth";
 import { deleteEntry, logCard, logEditedCard, saveEntryAsCard, saveLoggedMeal, setCardStatus } from "@/server/meals";
-import { getKnownIngredientNames } from "@/server/queries";
+import { getKnownIngredientNames, getUser } from "@/server/queries";
 
 // Every action re-checks the user: server actions are reachable by direct POST.
 
@@ -145,6 +145,8 @@ const saveMealInput = z.object({
   llmCallId: z.uuid(),
   mealName: z.string().min(1).max(80),
   dishes: z.array(parsedDishSchema).min(1),
+  /** Local day to log for (YYYY-MM-DD); omitted means today. */
+  date: z.iso.date().optional(),
 });
 
 export async function saveMealAction(input: z.infer<typeof saveMealInput>) {
@@ -158,9 +160,15 @@ export async function saveMealAction(input: z.infer<typeof saveMealInput>) {
     .where(and(eq(schema.llmCalls.id, data.llmCallId), eq(schema.llmCalls.userId, userId)));
   if (!call) throw new Error("Unknown analysis");
 
+  const tz = (await getUser(userId))?.timezone ?? "UTC";
+  const now = new Date();
+  const day = data.date ?? localDate(now, tz);
+  if (!isLoggableDay(day, localDate(now, tz))) throw new Error("That day can't be logged");
+
   const res = await saveLoggedMeal({
     userId,
-    eatenAt: new Date(),
+    eatenAt: eatenAtFor(day, now, tz),
+    loggedAt: now,
     rawText: data.text,
     source: "llm",
     llmCallId: data.llmCallId,

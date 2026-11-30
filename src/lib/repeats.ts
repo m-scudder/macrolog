@@ -66,3 +66,66 @@ export function orderCards<T extends { typicalMinuteOfDay: number; name: string 
 export function shouldCreateCard(priorCount: number, cardExists: boolean): boolean {
   return !cardExists && priorCount + 1 >= CARD_THRESHOLD;
 }
+
+// ---------- logging for an earlier day ----------
+
+/** How far back the log sheet can go; matches the days History shows. */
+export const BACKDATE_DAYS = 90;
+
+/** "2026-11-30" plus n days (n may be negative). */
+export function addDays(date: string, n: number): string {
+  const d = new Date(date + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Earliest day the log sheet accepts, given today's local date. */
+export function earliestLoggableDay(today: string): string {
+  return addDays(today, -(BACKDATE_DAYS - 1));
+}
+
+export function isLoggableDay(day: string, today: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) && day <= today && day >= earliestLoggableDay(today);
+}
+
+/** Minutes the timezone is ahead of UTC at this instant. */
+function offsetMinutes(at: Date, timeZone: string): number {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(at)
+      .map((x) => [x.type, x.value]),
+  );
+  const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+  return Math.round((asUtc - Math.floor(at.getTime() / 60000) * 60000) / 60000);
+}
+
+/** The instant that reads as `day` at `minute` past midnight in the timezone. */
+export function atLocalTime(day: string, minute: number, timeZone: string): Date {
+  const wall = new Date(day + "T00:00:00Z").getTime() + minute * 60000;
+  let at = new Date(wall - offsetMinutes(new Date(wall), timeZone) * 60000);
+  // A second pass settles days where the offset changes (daylight saving).
+  at = new Date(wall - offsetMinutes(at, timeZone) * 60000);
+  return at;
+}
+
+/**
+ * When an entry for `day` counts as eaten: now if `day` is today, otherwise
+ * the same clock time on that day (the real time isn't known).
+ */
+export function eatenAtFor(day: string, now: Date, timeZone: string): Date {
+  if (day === localDate(now, timeZone)) return now;
+  return atLocalTime(day, minuteOfDay(now, timeZone), timeZone);
+}
+
+/** True for an entry logged on a later day than the one it counts for. */
+export function isBackdated(eatenAt: Date, createdAt: Date, timeZone: string): boolean {
+  return localDate(createdAt, timeZone) > localDate(eatenAt, timeZone);
+}

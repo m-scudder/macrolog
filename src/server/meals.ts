@@ -11,7 +11,7 @@ import {
   normaliseName,
   type DishSnapshot,
 } from "@/lib/nutrition";
-import { localDate, minuteOfDay, shouldCreateCard, typicalMinute } from "@/lib/repeats";
+import { isBackdated, localDate, minuteOfDay, shouldCreateCard, typicalMinute } from "@/lib/repeats";
 
 const { users, ingredients, logEntries, logDishes, logItems, savedMeals, savedMealVersions } = schema;
 
@@ -25,6 +25,8 @@ export type NewEntry = {
   savedMealVersionId?: string | null;
   llmCallId?: string | null;
   dishes: DishSnapshot[];
+  /** When it was logged; defaults to now. Differs from eatenAt's day when logged for an earlier day. */
+  loggedAt?: Date;
 };
 
 async function userTimezone(tx: Tx, userId: string): Promise<string> {
@@ -46,6 +48,7 @@ async function insertEntry(tx: Tx, e: NewEntry, tz: string): Promise<string> {
       llmCallId: e.llmCallId ?? null,
       mealFingerprint: mealFingerprint(e.dishes),
       ...totals,
+      ...(e.loggedAt ? { createdAt: e.loggedAt } : {}),
     })
     .returning({ id: logEntries.id });
 
@@ -132,7 +135,13 @@ async function createCard(
  */
 async function detectRepeats(tx: Tx, userId: string, entryId: string, e: NewEntry, tz: string, mealName: string) {
   const created: { name: string; kind: "dish" | "meal" }[] = [];
-  const now = minuteOfDay(e.eatenAt, tz);
+  // Entries logged for an earlier day count as repeats, but their clock time is
+  // a guess, so it doesn't shape when a suggested card shows up.
+  const timeKnown = (eatenAt: Date, createdAt: Date) => !isBackdated(eatenAt, createdAt, tz);
+  const minutes = (prior: { eatenAt: Date; createdAt: Date }[]) =>
+    [...prior, { eatenAt: e.eatenAt, createdAt: e.loggedAt ?? new Date() }]
+      .filter((p) => timeKnown(p.eatenAt, p.createdAt))
+      .map((p) => minuteOfDay(p.eatenAt, tz));
   const seen = new Set<string>();
 
   for (const dish of e.dishes) {
@@ -140,7 +149,7 @@ async function detectRepeats(tx: Tx, userId: string, entryId: string, e: NewEntr
     if (seen.has(fp)) continue;
     seen.add(fp);
     const prior = await tx
-      .select({ eatenAt: logEntries.eatenAt })
+      .select({ eatenAt: logEntries.eatenAt, createdAt: logEntries.createdAt })
       .from(logDishes)
       .innerJoin(logEntries, eq(logEntries.id, logDishes.logEntryId))
       .where(
@@ -153,7 +162,7 @@ async function detectRepeats(tx: Tx, userId: string, entryId: string, e: NewEntr
         ),
       );
     if (shouldCreateCard(prior.length, await cardExists(tx, userId, "dish", fp))) {
-      await createCard(tx, userId, "dish", dish.name, [dish], fp, [...prior.map((p) => minuteOfDay(p.eatenAt, tz)), now], "suggested");
+      await createCard(tx, userId, "dish", dish.name, [dish], fp, minutes(prior), "suggested");
       created.push({ name: dish.name, kind: "dish" });
     }
   }
@@ -161,7 +170,7 @@ async function detectRepeats(tx: Tx, userId: string, entryId: string, e: NewEntr
   if (e.dishes.length > 1) {
     const fp = mealFingerprint(e.dishes);
     const prior = await tx
-      .select({ eatenAt: logEntries.eatenAt })
+      .select({ eatenAt: logEntries.eatenAt, createdAt: logEntries.createdAt })
       .from(logEntries)
       .where(
         and(
@@ -173,7 +182,7 @@ async function detectRepeats(tx: Tx, userId: string, entryId: string, e: NewEntr
         ),
       );
     if (shouldCreateCard(prior.length, await cardExists(tx, userId, "meal", fp))) {
-      await createCard(tx, userId, "meal", mealName, e.dishes, fp, [...prior.map((p) => minuteOfDay(p.eatenAt, tz)), now], "suggested");
+      await createCard(tx, userId, "meal", mealName, e.dishes, fp, minutes(prior), "suggested");
       created.push({ name: mealName, kind: "meal" });
     }
   }

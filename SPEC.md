@@ -79,7 +79,9 @@ Onboarding with live target calculation, Home (dashboard, cards, today's log), t
 
 Card Edit sheet: change grams, remove ingredients, add one (single small LLM call), then **Log for today** (entry marked `card_edited`, card unchanged) or **Save as new version & log** (version N+1 becomes current; old versions and past entries untouched). An edit with no real change after rounding logs as a plain tap. Undo after a new version removes the entry but keeps the version.
 
-History: past days (up to 90) with totals against the targets in force that day; tap a day for its dashboard and entries (entries can be deleted there too).
+History: past days (up to 90) with totals against the targets in force that day; tap a day for its dashboard and entries (entries can be deleted there too), and its + button logs food for that day.
+
+Logging for an earlier day: the log sheet has a Day field, set to today by default (or to the History day it was opened from), going back up to 90 days and never ahead. A backdated entry gets the same clock time on the chosen day and counts toward repeat suggestions, but its guessed time doesn't shape a suggested card's usual time. Card taps still log for today.
 
 Settings: current targets and profile summary, "Edit profile and targets" (pre-filled form; new targets apply from today, past days keep theirs), card management (rename, hide, show), CSV export of every logged ingredient, and the timezone in use.
 
