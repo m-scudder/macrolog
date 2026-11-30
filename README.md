@@ -25,10 +25,33 @@ To try it on your phone on the same Wi-Fi, open the "Network" URL printed by `np
 | `npm run typecheck` / `npm run lint` | Static checks |
 | `npm run db:generate` | New migration in `drizzle/` after editing `src/db/schema.ts` |
 | `npm run icons` | Regenerate PNG icons from `public/icon.svg` |
+| `npm run accuracy` | Compare the LLM's macros with your historical Food Log (see below) |
 | `npm run seed:demo` | Fill a separate demo database (`.data/pglite-demo`) with a week of fake logs |
 | `npm run start:demo` | Run the built app on port 3001 against that demo database (run `npm run build` first) |
 
 The demo database never touches your real data in `.data/pglite`.
+
+## Accuracy check
+
+Runs every meal in your old ChatGPT Food Log through the same LLM pipeline the app uses and compares the macros. The sheet is only test data: the script never writes to the app's database.
+
+1. In Google Sheets, open the **Food Log** tab, then **File → Download → Comma-separated values**.
+2. Save it as `eval/food-log.csv`.
+3. Run:
+
+```bash
+npm run accuracy
+```
+
+Options: `npm run accuracy -- other.csv --limit 20 --no-cache`.
+
+- **What's skipped:** water-only rows, rows without ingredients, and rows missing calories or macros.
+- **What's sent:** the "Ingredients / recipe" column plus the portion.
+- **Results:** a report (`eval/reports/<date>-<provider>-<prompt version>.md`) with average error, bias and the share of meals within 10% and 20% of the sheet, per meal and per day. It also lists the biggest calorie differences, with their sheet rows. Next to it is a row-by-row `.csv`.
+- **Cost:** LLM answers are cached in `eval/cache` by provider, model, prompt version and text, so a re-run only pays for what changed. Bump `PROMPT_VERSION` when you change the prompt.
+- **Privacy:** everything in `eval/` stays out of git.
+
+With the mock provider the numbers are meaningless; they only show the pipeline works. Run it again once a real provider is set up.
 
 ## Layout
 
@@ -37,6 +60,8 @@ src/app/            pages (Home, onboarding) and server actions
 src/components/     Dashboard, CardsRow, TodayLog, LogSheet, Toast
 src/lib/            pure logic: nutrition maths, fingerprints, targets, repeat rules
 src/lib/llm/        prompt, output schema, provider interface, mock provider
+src/lib/eval/       Food Log CSV reader and accuracy metrics
+scripts/accuracy.ts accuracy-check runner
 src/server/         auth stub, queries, meal saving + repeat detection
 src/db/             Drizzle schema and client (PGlite locally, Postgres via DATABASE_URL)
 drizzle/            SQL migrations

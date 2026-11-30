@@ -15,6 +15,12 @@ describe("mock provider", () => {
     expect(meal.dishes[0].items[0].grams).toBe(200);
   });
 
+  it("doesn't read a weight as a count for multi-ingredient foods", () => {
+    const meal = mockParse("30g whey");
+    expect(parsedMealSchema.safeParse(meal).success).toBe(true);
+    expect(meal.dishes[0].items.find((i) => i.canonicalName === "whole milk")!.grams).toBe(200);
+  });
+
   it("same text gives the same result (needed for repeat detection)", () => {
     expect(mockParse("2 parathas with curd")).toEqual(mockParse("2 parathas with curd"));
   });

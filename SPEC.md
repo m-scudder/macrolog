@@ -84,7 +84,9 @@ Settings: current targets and profile summary, "Edit profile and targets" (pre-f
 
 Cards are hidden rather than deleted: a hidden card leaves Home and repeat detection never re-creates it. A true delete would bring the card straight back on the next identical log, because the earlier logs still count.
 
-**Not built yet:** the accuracy-check script, a real LLM provider, Supabase login and deploy.
+Accuracy check (`npm run accuracy`): reads the Food Log tab as CSV, sends "Ingredients / recipe" plus "Portion" through the app's LLM pipeline (growing the ingredient vocabulary row by row, like the app), and reports average error, bias, and within-10% / within-20% shares for each nutrient, per meal and per day, plus the biggest calorie differences by sheet row. Answers are cached per provider, model, prompt version and text. Reports and data stay in the git-ignored `eval/` folder.
+
+**Not built yet:** a real LLM provider, Supabase login and deploy.
 
 ## Open items
 - LLM provider and API key.

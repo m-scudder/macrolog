@@ -85,7 +85,10 @@ function parseSegment(segment: string): ParsedDish | null {
   const hit = KEYWORDS.find(({ k }) => s.includes(k));
 
   const grams = s.match(/(\d+(?:\.\d+)?)\s*(g|gm|grams?|ml)\b/);
-  const count = s.match(/^(\d+(?:\.\d+)?)/) ?? s.match(/^(a|an|one|two|three|four|five|six|seven|eight|half)\b/);
+  // "30g whey" is a weight, not a count of 30.
+  const count = grams
+    ? null
+    : (s.match(/^(\d+(?:\.\d+)?)/) ?? s.match(/^(a|an|one|two|three|four|five|six|seven|eight|half)\b/));
   const qty = count ? (WORD_NUMBERS[count[1]] ?? Number(count[1])) : 1;
 
   if (!hit) {

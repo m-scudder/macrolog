@@ -14,7 +14,8 @@
     "db:migrate": "drizzle-kit migrate",
     "icons": "node scripts/make-icons.mjs",
     "seed:demo": "rm -rf .data/pglite-demo && PGLITE_DIR=$PWD/.data/pglite-demo vitest run --config vitest.seed.config.mts",
-    "start:demo": "PGLITE_DIR=$PWD/.data/pglite-demo ALLOW_DEV_USER=1 next start -p 3001"
+    "start:demo": "PGLITE_DIR=$PWD/.data/pglite-demo ALLOW_DEV_USER=1 next start -p 3001",
+    "accuracy": "tsx scripts/accuracy.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",
@@ -36,6 +37,7 @@
     "eslint-config-next": "16.4.6",
     "sharp": "^0.35.6",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.1.2"
   }
