@@ -9,15 +9,14 @@
  *
  * LLM_PROVIDER (and its key) come from the environment or .env.local.
  */
-import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { getProvider, parseMealText, PROMPT_VERSION } from "@/lib/llm/core";
-import { parsedMealSchema, type ParsedMeal } from "@/lib/llm/schema";
+import { cachedParse, EVAL_DIR } from "@/lib/eval/cache";
+import { getProvider, PROMPT_VERSION } from "@/lib/llm/core";
 import { mealNutrients, normaliseName, NUTRIENT_KEYS } from "@/lib/nutrition";
 import { summarise, type CaseResult, type NutrientKey, type NutrientStats, type Summary } from "@/lib/eval/metrics";
-import { readFoodLog, type EvalCase } from "@/lib/eval/sheet";
+import { readFoodLog } from "@/lib/eval/sheet";
 
 try {
   process.loadEnvFile(".env.local");
@@ -25,7 +24,6 @@ try {
   // no .env.local: fine, use the environment as is
 }
 
-const EVAL_DIR = path.join(process.cwd(), "eval");
 const LABEL: Record<NutrientKey, string> = { kcal: "kcal", proteinG: "Protein g", carbsG: "Carbs g", fatG: "Fat g", fibreG: "Fibre g" };
 
 function parseArgs(argv: string[]) {
@@ -40,23 +38,6 @@ function parseArgs(argv: string[]) {
     } else args.csv = path.resolve(a);
   }
   return args;
-}
-
-/** Cached by provider, model, prompt version and input text, so re-runs don't pay twice. */
-async function cachedParse(c: EvalCase, known: string[], useCache: boolean): Promise<{ meal: ParsedMeal } | { error: string }> {
-  const provider = getProvider();
-  const key = createHash("sha256").update([provider.name, provider.model, PROMPT_VERSION, c.text].join("\n")).digest("hex").slice(0, 32);
-  const file = path.join(EVAL_DIR, "cache", `${key}.json`);
-
-  if (useCache && existsSync(file)) {
-    const hit = parsedMealSchema.safeParse(JSON.parse(await readFile(file, "utf8")));
-    if (hit.success) return { meal: hit.data };
-  }
-  const res = await parseMealText(c.text, known);
-  if (!res.ok) return { error: res.error };
-  await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, JSON.stringify(res.meal, null, 2));
-  return { meal: res.meal };
 }
 
 const fmt = (n: number | null, digits = 0) => (n === null || !Number.isFinite(n) ? "–" : n.toFixed(digits));
@@ -148,7 +129,7 @@ async function main() {
   const known = new Set<string>();
   const results: CaseResult[] = [];
   for (const [i, c] of cases.entries()) {
-    const res = await cachedParse(c, [...known].sort(), args.cache);
+    const res = await cachedParse(c.text, [...known].sort(), args.cache);
     if ("meal" in res) {
       for (const d of res.meal.dishes) for (const it of d.items) known.add(normaliseName(it.canonicalName));
       results.push({ sheetRow: c.sheetRow, date: c.date, name: c.name, expected: c.expected, actual: mealNutrients(res.meal.dishes) });

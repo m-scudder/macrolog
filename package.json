@@ -15,7 +15,8 @@
     "icons": "node scripts/make-icons.mjs",
     "seed:demo": "rm -rf .data/pglite-demo && PGLITE_DIR=$PWD/.data/pglite-demo vitest run --config vitest.seed.config.mts",
     "start:demo": "PGLITE_DIR=$PWD/.data/pglite-demo ALLOW_DEV_USER=1 next start -p 3001",
-    "accuracy": "tsx scripts/accuracy.ts"
+    "accuracy": "tsx scripts/accuracy.ts",
+    "history-cards": "tsx --conditions=react-server scripts/history-cards.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

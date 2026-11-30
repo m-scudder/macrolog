@@ -2,8 +2,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { mockParse } from "@/lib/llm/mock";
-import { deleteEntry, saveLoggedMeal } from "./meals";
-import { getCards, getDaySummaries, getExportRows, targetsOn, type TargetRow } from "./queries";
+import { createCardFromDishes, deleteEntry, saveLoggedMeal } from "./meals";
+import { getCards, getDaySummaries, getExportRows, getKnownIngredientNames, targetsOn, type TargetRow } from "./queries";
 
 const USER = "00000000-0000-0000-0000-0000000000cc";
 
@@ -64,6 +64,23 @@ describe("hidden cards", () => {
 
     const again = await log("200 g paneer", "2026-11-23T08:00:00Z");
     expect(again.newCards).toEqual([]);
+  });
+});
+
+describe("cards created directly (history import)", () => {
+  it("creates a card with its usual time, adds its ingredients to the vocabulary, and never duplicates", async () => {
+    const dishes = mockParse("2 parathas").dishes;
+    const first = await createCardFromDishes(USER, "dish", "2 parathas", dishes, 15 * 60);
+    expect(first.created).toBe(true);
+
+    const card = (await getCards(USER)).find((c) => c.name === "2 parathas")!;
+    expect(card.typicalMinuteOfDay).toBe(15 * 60);
+    expect(await getKnownIngredientNames(USER)).toContain("whole wheat paratha");
+
+    const again = await createCardFromDishes(USER, "dish", "Parathas again", dishes, 15 * 60);
+    expect(again).toEqual({ created: false, reason: "same card already exists" });
+    const sameName = await createCardFromDishes(USER, "dish", "2 parathas", mockParse("3 parathas").dishes, 600);
+    expect(sameName.created).toBe(false);
   });
 });
 

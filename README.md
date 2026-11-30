@@ -34,6 +34,7 @@ To try it on your phone on the same Wi-Fi, open the "Network" URL printed by `np
 | `npm run db:generate` | New migration in `drizzle/` after editing `src/db/schema.ts` |
 | `npm run icons` | Regenerate PNG icons from `public/icon.svg` |
 | `npm run accuracy` | Compare the LLM's macros with your historical Food Log (see below) |
+| `npm run history-cards` | Preview cards for your repeat meals from the old sheet; `-- --apply` creates them (see below) |
 | `npm run seed:demo` | Fill a separate demo database (`.data/pglite-demo`) with a week of fake logs |
 | `npm run start:demo` | Run the built app on port 3001 against that demo database (run `npm run build` first) |
 
@@ -60,6 +61,24 @@ Options: `npm run accuracy -- other.csv --limit 20 --no-cache`.
 - **Privacy:** everything in `eval/` stays out of git.
 
 With the mock provider the numbers are meaningless; they only show the pipeline works. Run it again once a real provider is set up.
+
+## Cards from your old sheet
+
+`eval/history-cards.json` (git-ignored) lists the meals you repeated in the old sheet and when you usually ate them. The sheet decides only *which* meals; their macros come from Claude, as if you had typed them in the app.
+
+1. With Claude set up in `.env.local`, preview them (about $0.25; answers are cached):
+
+```bash
+npm run history-cards
+```
+
+2. If the numbers look right, stop `npm run dev`, then create them:
+
+```bash
+npm run history-cards -- --apply
+```
+
+Running it again skips cards that already exist. Edit the JSON to add or remove meals.
 
 ## Layout
 

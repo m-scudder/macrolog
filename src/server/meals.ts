@@ -277,3 +277,37 @@ export async function deleteEntry(userId: string, entryId: string) {
     .set({ deletedAt: sql`now()` })
     .where(and(eq(logEntries.id, entryId), eq(logEntries.userId, userId)));
 }
+
+/**
+ * Create a card directly, without three logs (used to bring over repeat meals
+ * from the old spreadsheet, with macros freshly computed by the app's LLM).
+ * Skips a card whose fingerprint or name already exists, hidden ones included.
+ */
+export async function createCardFromDishes(
+  userId: string,
+  kind: "dish" | "meal",
+  name: string,
+  dishes: DishSnapshot[],
+  typicalMinuteOfDay: number,
+): Promise<{ created: boolean; reason?: string }> {
+  if (dishes.length === 0 || dishes.some((d) => d.items.length === 0)) throw new Error("Nothing to save");
+  const db = await getDb();
+  return db.transaction(async (tx) => {
+    const fp = cardFingerprint(kind, dishes);
+    if (await cardExists(tx, userId, kind, fp)) return { created: false, reason: "same card already exists" };
+    const [sameName] = await tx
+      .select({ id: savedMeals.id })
+      .from(savedMeals)
+      .where(and(eq(savedMeals.userId, userId), eq(savedMeals.name, name)));
+    if (sameName) return { created: false, reason: "a card with this name already exists" };
+
+    for (const item of dishes.flatMap((d) => d.items)) {
+      await tx
+        .insert(ingredients)
+        .values({ userId, canonicalName: normaliseName(item.canonicalName), ...item.per100g, source: "llm" })
+        .onConflictDoNothing();
+    }
+    await createCard(tx, userId, kind, name, dishes, fp, [typicalMinuteOfDay]);
+    return { created: true };
+  });
+}
