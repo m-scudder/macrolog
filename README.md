@@ -13,6 +13,14 @@ No accounts or keys needed for local development:
 
 - **Database:** PGlite (embedded Postgres) in `.data/pglite`, created and migrated on first request. Delete that folder to start fresh.
 - **LLM:** `LLM_PROVIDER` defaults to `mock`, a canned stand-in that recognises common foods (milk tea, Milk Bikis, poha, paratha, curd, whey shake…). Its numbers are rough; don't track real intake with it.
+
+### Using Claude
+
+1. Create an API key at https://console.anthropic.com/settings/keys.
+2. Copy `.env.example` to `.env.local` and set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY=…`.
+3. Restart `npm run dev`.
+
+The default model is Claude Opus 5.5 at effort `medium`. A typical log costs a few US cents, and the estimate for each call is saved in the `llm_calls` table. `LLM_MODEL` and `LLM_EFFORT` (`low` / `medium` / `high`) change the model and effort; use the accuracy check to compare settings before switching.
 - **Login:** a single local dev user. Supabase email-code login replaces it before deploying; production refuses to run without it.
 
 To try it on your phone on the same Wi-Fi, open the "Network" URL printed by `npm run dev`. Installing to the home screen needs HTTPS, which comes with the Vercel deploy.

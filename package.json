@@ -18,6 +18,7 @@
     "accuracy": "tsx scripts/accuracy.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@electric-sql/pglite": "^0.6.1",
     "drizzle-orm": "^0.45.4",
     "next": "16.4.6",

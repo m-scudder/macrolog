@@ -1,3 +1,4 @@
+import { createAnthropicProvider } from "./anthropic";
 import { mockProvider } from "./mock";
 import { SYSTEM_PROMPT, PROMPT_VERSION, buildUserMessage } from "./prompt";
 import { parsedMealJsonSchema, parsedMealSchema, type ParsedMeal } from "./schema";
@@ -7,16 +8,19 @@ export { PROMPT_VERSION };
 export type { ParsedMeal };
 
 /**
- * LLM_PROVIDER selects the implementation. Only "mock" exists until a
- * provider is chosen; adding one means a new file implementing LlmProvider.
+ * LLM_PROVIDER selects the implementation: "anthropic" (Claude) or "mock"
+ * (canned responses for development; the default). Adding another provider
+ * means a new file implementing LlmProvider.
  */
 export function getProvider(): LlmProvider {
   const name = process.env.LLM_PROVIDER ?? "mock";
   switch (name) {
     case "mock":
       return mockProvider;
+    case "anthropic":
+      return createAnthropicProvider();
     default:
-      throw new Error(`LLM provider "${name}" is not implemented yet. Set LLM_PROVIDER=mock.`);
+      throw new Error(`LLM provider "${name}" is not supported. Use "anthropic" or "mock".`);
   }
 }
 

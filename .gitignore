@@ -46,3 +46,4 @@ next-env.d.ts
 
 # accuracy check: personal food data, LLM cache and reports stay local
 /eval/
+!.env.example

@@ -25,7 +25,7 @@ Calories, protein, carbs, fat, **fibre**. (No water, sugar or micronutrients in 
 1. **Onboarding** — sex, age, height, current weight, target weight, goal (lose/maintain/gain), pace, activity level.
    Targets: Mifflin-St Jeor BMR × activity, adjusted for goal/pace. Protein 2 g/kg target weight, fat 25% of kcal, carbs the remainder, fibre ~14 g per 1,000 kcal. All editable.
 2. **Text logging** — (+) button → free text → LLM returns **dishes → ingredients** with grams and per-100 g nutrients → app computes totals in code → breakdown shown with editable quantities → **Save**.
-   LLM receives the user's existing ingredient vocabulary and must reuse those names. Structured JSON output, validated with Zod, temperature 0.
+   LLM receives the user's existing ingredient vocabulary and must reuse those names. Structured JSON output (enforced by the API), validated again with Zod. (Current Claude models don't accept a temperature setting; consistency for repeat detection comes from the shared ingredient vocabulary and the gram rounding.)
 3. **Repeat cards (dishes and whole meals)**
    - Fingerprint = hash of sorted (canonical ingredient name, grams rounded to nearest 5 g).
    - Computed per dish and per whole meal. After **3** identical logs, a card is created (kind = `dish` or `meal`).
@@ -56,7 +56,7 @@ Calories, protein, carbs, fat, **fibre**. (No water, sugar or micronutrients in 
 - Next.js (App Router) + TypeScript + Tailwind, PWA via Serwist
 - Supabase Postgres + Auth, Drizzle ORM, Zod
 - Vercel hosting, GitHub repo
-- LLM provider: **undecided** — isolated behind one module; canned responses during development.
+- LLM: **Claude Opus 5.5** (`claude-opus-5-5`, $4 / $20 per million input/output tokens) through the Anthropic TypeScript SDK, structured outputs, effort `medium`, server-side refusal fallback. `LLM_PROVIDER=mock` keeps canned responses for development.
 
 ## Test data notes (Google Sheet "Daily Macros", Food Log tab)
 - ~130 rows, 19 Oct – 3 Nov and 23–26 Nov 2026.
@@ -86,8 +86,10 @@ Cards are hidden rather than deleted: a hidden card leaves Home and repeat detec
 
 Accuracy check (`npm run accuracy`): reads the Food Log tab as CSV, sends "Ingredients / recipe" plus "Portion" through the app's LLM pipeline (growing the ingredient vocabulary row by row, like the app), and reports average error, bias, and within-10% / within-20% shares for each nutrient, per meal and per day, plus the biggest calorie differences by sheet row. Answers are cached per provider, model, prompt version and text. Reports and data stay in the git-ignored `eval/` folder.
 
-**Not built yet:** a real LLM provider, Supabase login and deploy.
+Claude provider: `LLM_PROVIDER=anthropic` plus `ANTHROPIC_API_KEY` in `.env.local`. Model and effort can be changed with `LLM_MODEL` / `LLM_EFFORT`. Each call's tokens and estimated cost are stored in `llm_calls`.
+
+**Not built yet:** Supabase login and deploy.
 
 ## Open items
-- LLM provider and API key.
+- Claude API key (user adds it to `.env.local`).
 - Supabase project, Vercel account, GitHub repo (user to set up / approve).
