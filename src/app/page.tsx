@@ -17,7 +17,6 @@ export default function HomePage() {
       <Suspense fallback={<HomeSkeleton />}>
         <HomeContent />
       </Suspense>
-      <LogSheet />
     </PageShell>
   );
 }
@@ -61,6 +60,8 @@ async function HomeContent() {
         <h2 className="text-sm font-semibold">Logged today</h2>
         <TodayLog entries={entries} timeZone={tz} />
       </section>
+
+      <LogSheet today={today} />
     </div>
   );
 }

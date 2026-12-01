@@ -12,7 +12,8 @@ import {
 } from "@/components/DishEditor";
 import { Sheet } from "@/components/Sheet";
 import { useToast } from "@/components/Toast";
-import { kcal, macroLine } from "@/lib/format";
+import { dayLabel, kcal, macroLine } from "@/lib/format";
+import { earliestLoggableDay } from "@/lib/repeats";
 
 type Phase = "input" | "review";
 
@@ -28,8 +29,14 @@ function suggestedMessage(cards: { name: string; kind: "dish" | "meal" }[]): str
   return `Logged · ${list} could be ${cards.length > 1 ? "cards" : "a card"}. See Suggested.`;
 }
 
-export function LogSheet() {
+/**
+ * The + button and log sheet. `today` is the user's local date; the sheet logs
+ * for `defaultDate` (today unless given, e.g. a History day) and the day can be
+ * changed before saving.
+ */
+export function LogSheet({ today, defaultDate = today }: { today: string; defaultDate?: string }) {
   const [open, setOpen] = useState(false);
+  const [date, setDate] = useState(defaultDate);
   const [phase, setPhase] = useState<Phase>("input");
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -51,6 +58,7 @@ export function LogSheet() {
     setError(null);
     setDishes([]);
     setLlmCallId(null);
+    setDate(defaultDate);
   }
 
   function analyse() {
@@ -73,9 +81,10 @@ export function LogSheet() {
     setError(null);
     startTransition(async () => {
       try {
-        const res = await saveMealAction({ text, llmCallId, mealName, dishes: fromEditable(dishes) });
+        const res = await saveMealAction({ text, llmCallId, mealName, dishes: fromEditable(dishes), date });
         reset();
-        toast(suggestedMessage(res.suggested), undefined, cardsSuggested(res.suggested));
+        const msg = suggestedMessage(res.suggested);
+        toast(isToday ? msg : msg.replace("Logged", `Logged for ${dayLabel(date)}`), undefined, cardsSuggested(res.suggested));
       } catch {
         setError("Couldn't save. Try again.");
       }
@@ -83,6 +92,7 @@ export function LogSheet() {
   }
 
   const total = editableTotals(dishes);
+  const isToday = date === today;
 
   return (
     <>
@@ -108,6 +118,27 @@ export function LogSheet() {
               placeholder="1 cup milk tea, 6 Milk Bikis and a small plate of poha"
               className="w-full resize-none rounded-xl border border-line bg-bg px-3 py-2.5 outline-none focus:border-accent"
             />
+            <label className="flex items-center justify-between gap-3 text-sm">
+              <span className="text-muted">Day</span>
+              <span className="flex items-center gap-2">
+                {isToday ? (
+                  <span className="text-xs text-muted">Today</span>
+                ) : (
+                  <button type="button" onClick={() => setDate(today)} className="text-xs text-accent">
+                    Back to today
+                  </button>
+                )}
+                <input
+                  type="date"
+                  value={date}
+                  min={earliestLoggableDay(today)}
+                  max={today}
+                  required
+                  onChange={(e) => e.target.value && setDate(e.target.value)}
+                  className="tabular rounded-lg border border-line bg-bg px-2 py-1.5 outline-none focus:border-accent"
+                />
+              </span>
+            </label>
             {error && <p className="text-sm text-danger">{error}</p>}
             <button
               onClick={analyse}
@@ -122,7 +153,7 @@ export function LogSheet() {
 
       {open && phase === "review" && (
         <Sheet
-          title="Check and save"
+          title={isToday ? "Check and save" : `Check and save for ${dayLabel(date)}`}
           onClose={reset}
           footer={
             <>
@@ -140,7 +171,7 @@ export function LogSheet() {
                   disabled={pending || !isValid(dishes)}
                   className="flex-1 rounded-xl bg-accent py-3 font-semibold text-accent-ink disabled:opacity-40"
                 >
-                  {pending ? "Saving…" : "Save"}
+                  {pending ? "Saving…" : isToday ? "Save" : `Save for ${dayLabel(date)}`}
                 </button>
               </div>
             </>

@@ -13,6 +13,7 @@ async function logText(text: string, at: string) {
   return saveLoggedMeal({
     userId: USER,
     eatenAt: new Date(at),
+    loggedAt: new Date(at),
     rawText: text,
     source: "llm",
     mealName: meal.mealName,
@@ -182,5 +183,40 @@ describe("repeat cards end to end", () => {
   it("another user's card can't be tapped", async () => {
     const tea = (await getCards(USER)).find((c) => c.name === "Milk tea")!;
     await expect(logCard("00000000-0000-0000-0000-0000000000bb", tea.id)).rejects.toThrow();
+  });
+});
+
+describe("logging for an earlier day", () => {
+  const BACK = "00000000-0000-0000-0000-0000000000bb";
+
+  async function logFor(text: string, eatenAt: string, loggedAt: string) {
+    const meal = mockParse(text);
+    return saveLoggedMeal({
+      userId: BACK,
+      eatenAt: new Date(eatenAt),
+      loggedAt: new Date(loggedAt),
+      rawText: text,
+      source: "llm",
+      mealName: meal.mealName,
+      dishes: meal.dishes,
+    });
+  }
+
+  beforeAll(async () => {
+    const db = await getDb();
+    await db.insert(schema.users).values({ id: BACK, timezone: TZ });
+  });
+
+  it("files the entry under the chosen day, counts it as a repeat, and ignores its guessed time", async () => {
+    // Logged at 21:00 IST on the 29th for the 28th; the other two in real time at 08:00 IST.
+    await logFor("a bowl of oats", "2026-11-27T02:30:00Z", "2026-11-27T02:30:00Z");
+    await logFor("a bowl of oats", "2026-11-28T15:30:00Z", "2026-11-29T15:30:00Z");
+    expect(await getDayEntries(BACK, "2026-11-28")).toHaveLength(1);
+    expect(await getDayEntries(BACK, "2026-11-29")).toHaveLength(0);
+
+    const third = await logFor("a bowl of oats", "2026-11-29T02:30:00Z", "2026-11-29T02:30:00Z");
+    expect(third.suggested).toEqual([{ name: "Oats", kind: "dish" }]);
+    const [oats] = await getCards(BACK, { statuses: ["suggested"] });
+    expect(oats.typicalMinuteOfDay).toBe(8 * 60); // not pulled toward 21:00
   });
 });
